@@ -1,0 +1,277 @@
+# basinloc
+
+Localize an unknown target `p = (x, y)` in a 2D local ENU plane from **RSSI** or
+**distance** measurements taken at known, randomly-placed macro-cell base-station anchors.
+IPOPT is the nonlinear local solver; the Cramér-Rao Lower Bound (CRLB) is the accuracy
+benchmark; and the search for good starting points is a **clustering-based multistart** —
+a simplified form of *Multi-Level Single Linkage* (MLSL), after
+**Rinnooy Kan & Timmer (1987), "Stochastic Global Optimization Methods, Parts I & II"**.
+
+The pipeline is the MLSL two-stage split: cheaply screen many candidates, then spend the
+expensive local solves only on the survivors' *basins of attraction*.
+
+```
+50 LHS candidates  ->  raw-objective prescreen to 30  ->  K-means into k basins
+   ->  IPOPT polish once per basin  ->  k final estimates, scored against the CRLB
+```
+
+---
+
+## What the four modes are
+
+| Mode | Data | Variables | Nuisance | Bound on position |
+|---|---|---|---|---|
+| 1 | RSSI | `(x, y)` | `P0`, `beta` fixed at nominal | none (may leave the map) |
+| 2 | RSSI | `(x, y, P0, beta)` | jointly estimated | city box; `P0 ± 15 dB`; `beta ∈ [2.5, 4.5]` |
+| 3 | distance | `(x, y)` | `b = 0` fixed | none (may leave the map) |
+| 4 | distance | `(x, y, b)` | `b` jointly estimated | city box; `b ∈ [0, b_max]` (default 50 m) |
+
+Modes 1/3 are the plain unconstrained estimators; modes 2/4 jointly estimate a **bounded
+nuisance parameter** alongside position. That is the point of the contrast: with NLOS
+excess path length `b_true` in the data, mode 3 *must* be biased (its model fixes `b = 0`),
+while mode 4 estimates and corrects the bias — the headline result of the project.
+
+---
+
+## Installation
+
+Tested on **Python 3.13.14**. The original spec called for 3.11; every dependency resolves
+and the full suite passes on 3.13, so no pin is applied. If you are on 3.11, nothing below
+changes.
+
+```
+pip install -r requirements.txt
+```
+
+`cyipopt` ships the IPOPT binary as a wheel on Windows, so no separate IPOPT install or
+PATH setup is needed. It installed and worked in this environment, so **the `pyomo` fallback
+path was never needed** (that fallback is only a contingency if `cyipopt` fails to build).
+
+---
+
+## Running
+
+### Tests
+
+```
+python -m pytest -q            # full suite: 98 tests
+python -m pytest tests/test_solver_correctness.py -q   # the 4-mode zero-noise gate
+```
+
+The suite covers: CRLB correctness (closed-form, augmentation, degenerate geometry,
+500-trial Monte Carlo vs. the bound), solver correctness (zero-noise exact recovery
+`< 1e-3 m` in all four modes, nuisance recovery, gradient-vs-finite-difference, bounds),
+and the full pipeline end to end (all four modes, the polish ablation, basin diagnostics,
+metrics).
+
+### Command line (no Streamlit)
+
+```
+python example.py                       # Tehran default, b_true=0
+python example.py --b-true 40 --k auto  # NLOS contrast + silhouette k selection
+```
+
+Prints a four-mode comparison table, per-mode detail (position, nuisance estimates, CRLB
+ellipse, basin flags), and the mode 3 vs. mode 4 NLOS verdict.
+
+### Streamlit app
+
+```
+streamlit run app/streamlit_app.py
+```
+
+Sidebar builds the scenario (city reference point — **swapping cities is one pair of
+numbers**, `lat`/`lon` — box extent, anchor count, channel and ranging parameters, `b_true`,
+cluster count `k`, `polish_centroids`, seed). The map shows anchors, ground truth, the 50 raw
+candidates, the 30 survivors coloured by cluster, centroids, the four estimates with error
+vectors, and the CRLB 1-sigma ellipse. The results panel runs **all four modes on the same
+candidate set** and shows a comparison table plus a log-scale error-vs-CRLB bar chart.
+
+---
+
+## Measurement models (exact)
+
+Anchors `a_i = (x_i, y_i)`, `i = 1..N`; target `p = (x, y)`; true distance
+`d_i(p) = ‖p − a_i‖₂`. All coordinates are local ENU metres.
+
+**Distance:** `z_i = d_i(p) + b + n_i`, `n_i ~ N(0, σ_d²)`, with `b ≥ 0` a systematic range
+bias modelling **NLOS excess path length** (always additive, hence non-negative). `b = 0`
+recovers the unbiased model. The data is simulated with a configurable true bias `b_true`,
+applied as a common offset to every anchor.
+
+**RSSI (log-distance path loss):**
+`RSSI_i = P0 − 10·β·log₁₀(d_i(p)/d0) + n_i`, `n_i ~ N(0, σ²)` in dB, with `d0 = 1 m`.
+
+### The objective IPOPT minimizes
+
+Weighted sum of squared residuals with the mode's parameters:
+
+- Mode 1: `min_{x,y} Σᵢ [RSSI_i − (P0 − 10β log₁₀(d_i/d0))]² / σ²`
+- Mode 2: same residuals, over `(x, y, P0, β)` with the bounds above
+- Mode 3: `min_{x,y} Σᵢ (z_i − d_i)² / σ_d²`
+- Mode 4: `min_{x,y,b} Σᵢ (z_i − (d_i + b))² / σ_d²`
+
+The analytic gradient is supplied to IPOPT; the Hessian is L-BFGS
+(`hessian_approximation='limited-memory'`). Decision variables are affinely scaled to
+~[−1, 1] before solving — position curvature is ~10⁻⁷ at these scales, and the scaling is
+what makes L-BFGS converge reliably from arbitrary multistart seeds (see `solver.py`).
+
+### The CRLB
+
+For an unbiased estimator, `cov(p̂) ≥ inv(FIM)`, so `√trace(inv(FIM))` is a floor on
+achievable position RMSE.
+
+**Unconstrained modes** (nuisance known): the position-only FIM.
+
+RSSI, with `h_i(p) = P0 − 10β log₁₀(d_i/d0)`:
+
+```
+∂h_i/∂x = −(10β/ln10) · (x − x_i)/d_i²      ∂h_i/∂y = −(10β/ln10) · (y − y_i)/d_i²
+FIM(p) = Σᵢ (1/σ²) · ∇h_i ∇h_iᵀ
+```
+
+Distance, with `h_i(p) = d_i(p)`:
+
+```
+∂h_i/∂x = (x − x_i)/d_i      ∂h_i/∂y = (y − y_i)/d_i
+FIM(p) = Σᵢ (1/σ_d²) · ∇h_i ∇h_iᵀ
+```
+
+**Constrained modes** (nuisance jointly estimated): the **augmented FIM**. Estimating a
+nuisance parameter spends Fisher information, so the correct position bound is *larger* than
+the naive position-only one. Build the FIM over the full parameter vector, invert the
+**full** matrix, then take the position sub-block of that inverse — inverting only the
+position sub-block of the full FIM is a different, wrong quantity.
+
+Mode 2 over `θ = (x, y, P0, β)`: `FIM_full = Σᵢ (1/σ²) ∇_θ h_i ∇_θ h_iᵀ` (4×4), with
+`∂h_i/∂P0 = 1`, `∂h_i/∂β = −10 log₁₀(d_i/d0)`; `CRLB_pos = (FIM_full⁻¹)[0:2, 0:2]`.
+
+Mode 4 over `θ = (x, y, b)`: 3×3 analogue with `∂h_i/∂b = 1`;
+`CRLB_pos = (FIM_full⁻¹)[0:2, 0:2]`.
+
+The Schur complement makes the relationship explicit:
+`(FIM_full⁻¹)_pp = (F_pp − F_pn F_nn⁻¹ F_np)⁻¹` — the subtracted term is exactly the
+information lost to the nuisance. `tests/test_crlb_correctness.py` asserts the augmented
+covariance is elementwise `≥` the position-only one, so a wrong implementation cannot pass.
+
+A near-singular FIM (too few anchors, near-collinear geometry) raises `SingularFIMError`
+instead of returning a garbage bound.
+
+---
+
+## The multistart pipeline (MLSL)
+
+The MLSL idea: cheaply *screen* many starting points, cluster the survivors into basins,
+and run the expensive local solve only once per basin.
+
+1. **Sample** — 50 starting points by **Latin Hypercube Sampling** over the box.
+   LHS stratifies each axis into equal-probability intervals and draws one sample per
+   interval, so the marginal coverage of both East and North is guaranteed uniform. Uniform
+   random sampling at the same count leaves clumps and voids by chance — and a void is
+   exactly what makes a multistart method miss a basin. The MLSL literature (Tu & Mayne's
+   *repulsion algorithm*) describes adaptive sampling that places new points away from
+   already-explored basins; that is a legitimate future extension, deliberately **not**
+   implemented here (see `src/candidates.py`).
+2. **Screen** — one evaluation of the *same* objective IPOPT minimizes (no solve) per
+   candidate; keep the cheapest 30. Nuisance parameters are held at their nominals during
+   screening. A known consequence: under large `b_true`, mode 4's ranking is computed under
+   a mismatched `b = 0` and survivors can skew outward — a screening sharpness loss, not a
+   correctness one, since IPOPT estimates the real `b` in the polish step.
+3. **Cluster** — K-means on the 30 survivors' raw `(x, y)` positions, `k = 3` by default
+   (4 allowed), or `"auto"` choosing between 3 and 4 by silhouette score. Centroids are the
+   means of their members.
+4. **Verify** — *basin-of-attraction consistency check*: for each cluster, re-solve IPOPT
+   from 1–2 non-centroid members and compare where they land against the centroid's solve
+   (within 1 m). Agreement is evidence the cluster is one genuine basin. **This is a
+   diagnostic, never a gate** — an inconsistent cluster is reported (the results table shows
+   `INCONSISTENT`), not suppressed, because it is evidence the clustering proxy broke down
+   for that run and belongs in the report.
+5. **Polish** — re-run IPOPT from each centroid, so the final answers are real converged
+   stationary points, not raw cluster means. `polish_centroids=True` is the committed
+   default; `polish_centroids=False` is the clustering-only ablation for the report.
+6. **Bound** — the CRLB at the true position (augmented for modes 2 and 4) is the benchmark
+   the final error is judged against.
+
+**Distinct-solution counting** (Boender et al. 1982, in lightweight form): after polishing,
+converged positions within a small tolerance collapse to one "distinct optimum". If multiple
+independently-seeded clusters land on the same point, that is corroborating evidence the
+optimum is genuine. A full statistical confidence bound is out of scope; the count is the
+diagnostic the report uses.
+
+### Where this is a simplified proxy for formal MLSL
+
+Formal MLSL decides *whether a sample needs its own local search* with a probabilistic
+**critical-distance ("reduction") rule**: a point is skipped if another sample with a lower
+function value lies within a radius that shrinks as sampling proceeds (derived from the
+measure of the domain and the number of samples drawn). This project substitutes
+**K-means on raw Euclidean distance**, which is simpler, well understood, and adequate at
+this scale — but it is *not* the same thing. Spatial proximity does not imply a shared basin:
+a ridge in the objective can separate two points a few hundred metres apart into different
+local minima. The basin-consistency check exists precisely to surface where that proxy
+breaks down. This simplification is a deliberate, understood scope choice, and the
+distinction matters for the report.
+
+---
+
+## Geometry and scale assumptions
+
+- Local **ENU tangent plane** about a configurable city reference point; equirectangular
+  ENU↔lat/lon conversion (`lat = ref_lat + N/R`, `lon = ref_lon + E/(R·cos ref_lat)`).
+  Accurate to ~1 m over the default 20 km box; degrades beyond ~30–40 km, where UTM would be
+  the right tool, and near the poles.
+- Default box **20 km × 20 km**, default **10 anchors** (min 3 for 2D identifiability,
+  8–12 recommended — consistent with urban macro-cell site spacing of 1–3 km).
+- Default macro-cell channel: `σ = 6 dB` shadowing, `β = 3.0`, `P0 = −30 dBm`, `d0 = 1 m`;
+  default ranging `σ_d = 30 m`, `b_true` up to ~50 m, `b_max = 50 m`.
+- **Everything is configurable.** Swapping cities is changing `lat`/`lon` in one place
+  (`src/geometry.py` defaults, the app sidebar, or the CLI flags); nothing downstream is
+  hardcoded to Tehran.
+
+### A physics result worth knowing before reading the numbers
+
+At macro-cell scale the RSSI and range modes are **not comparable on accuracy**. Differentiating
+the log-distance model gives an equivalent ranging standard deviation
+
+```
+d · σ · ln10 / (10·β)   ≈ 0.46 · d   at σ = 6 dB, β = 3
+```
+
+— about **46 % of the distance**, so the RSSI CRLB is kilometres wide (and grows linearly
+with the box), while the range CRLB is tens of metres and scale-free. The four-mode
+comparison is therefore dominated by the RSSI/range split, not the constrained/unconstrained
+one. This is physics, not a bug — the app's bar chart uses a log scale for exactly this
+reason. Compare mode 1 vs 2 and mode 3 vs 4; do not compare modes across the two families.
+
+---
+
+## Project structure
+
+```
+src/
+  geometry.py      ENU<->lat/lon, configurable city box, sampling
+  anchors.py       random anchor/target generation, geometry summary
+  propagation.py   RSSI + distance models, measurement simulation
+  crlb.py          FIM + CRLB (position-only and augmented)
+  solver.py        IPOPT wrapper, 4 modes, analytic gradients, variable scaling
+  candidates.py    LHS generation, objective prescreen, top-30 filter
+  clustering.py    K-means, centroids, basin-consistency diagnostic, polish
+  pipeline.py      wires candidates -> prescreen -> cluster -> polish -> CRLB
+  metrics.py       RMSE, bias, CRLB efficiency, distinct-solution count, comparison table
+tests/
+  test_crlb_correctness.py   CRLB math + 500-trial Monte Carlo validation
+  test_solver_correctness.py the 4-mode zero-noise exact-recovery gate
+  test_pipeline.py           end-to-end pipeline, ablation, diagnostics, metrics
+app/streamlit_app.py         the interactive map + comparison app
+example.py                   full CLI run, no Streamlit
+```
+
+## References
+
+- Rinnooy Kan, A. H. G. & Timmer, G. T. (1987). *Stochastic global optimization methods,
+  Part I: clustering methods; Part II: multi level method.* Mathematical Programming 39.
+- Boender, C. G. E. et al. (1982). *A Bayesian approach to global optimization.* Mathematical
+  Programming 22.
+- Tu, W. & Mayne, D. Q. (2002). *Studies of multi-start clustering for global optimization.*
+  ORSA Journal on Computing 14 (adaptive "repulsion" sampling — documented future work).
+- Wächter, A. & Biegler, L. T. (2006). *On the implementation of an interior-point filter
+  line-search algorithm for large-scale nonlinear programming.* Mathematical Programming 106.
