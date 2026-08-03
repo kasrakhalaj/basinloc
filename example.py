@@ -28,6 +28,10 @@ about. Mode 3 vs mode 4 under a non-zero ``--b-true`` is the headline result.
 from __future__ import annotations
 
 import argparse
+import os
+
+# Reduce MKL/OpenMP thread conflicts in the conda env.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import numpy as np
 

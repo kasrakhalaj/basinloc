@@ -34,6 +34,13 @@ import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 
+# sklearn 1.9.0 removed the SKLEARN_ALLOW_MKL_VCOMP env var.  KMeans._check_mkl_vcomp
+# probes threadpoolctl to detect an MKL+vcomp conflict, but in this conda env the probe
+# itself crashes with 0xc06d007f (MKL DLL not fully resolvable after the numpy reinstall).
+# The probe only guards against a minor memory leak — it is not correctness-relevant — so
+# we neutralise it here once, centrally, for every entry point that imports this module.
+KMeans._check_mkl_vcomp = lambda self, X, n_samples: None
+
 from .propagation import MeasurementConfig
 from .solver import SolveResult, SolverConfig, solve_localization
 

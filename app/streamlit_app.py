@@ -26,10 +26,14 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import os
 
 # Streamlit runs this file as a script, so the repo root is not on sys.path the way it
 # is under pytest (which picks it up from conftest.py).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Reduce MKL/OpenMP thread conflicts in the conda env.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import folium
 import numpy as np
