@@ -75,6 +75,23 @@ def parse_args() -> argparse.Namespace:
         help="true NLOS excess path length applied to every anchor, metres",
     )
 
+    p.add_argument(
+        "--solver-beta", type=float, default=None,
+        help="path-loss exponent the SOLVER assumes (default: the true --beta, so mode 1 "
+             "is correctly specified). Set this different from --beta to deliberately "
+             "misspecify the RSSI modes.",
+    )
+    p.add_argument(
+        "--solver-p0", type=float, default=None,
+        help="reference power the SOLVER assumes, dBm (default: the true --p0)",
+    )
+
+    p.add_argument(
+        "--mc-trials", type=int, default=0,
+        help="Monte Carlo noise redraws per mode for the ensemble efficiency benchmark. "
+             "0 (default) skips it. The CRLB bounds an ENSEMBLE RMSE, so this - not the "
+             "single-run error - is the number to quote as efficiency. 100+ is meaningful.",
+    )
     p.add_argument("--k", default=str(DEFAULT_K), help="cluster count: 3, 4, or 'auto'")
     p.add_argument(
         "--no-polish", action="store_true",
@@ -114,7 +131,14 @@ def main() -> None:
     print(f"  true target    E={p_true[0]:+.1f} m, N={p_true[1]:+.1f} m  ->  {lat:.5f} N, {lon:.5f} E")
     print(f"  anchor range   {summary['min_dist_m']:.0f} - {summary['max_dist_m']:.0f} m "
           f"(mean {summary['mean_dist_m']:.0f} m)")
+    solver_beta = args.beta if args.solver_beta is None else args.solver_beta
+    solver_p0 = args.p0 if args.solver_p0 is None else args.solver_p0
+
     print(f"  channel        sigma={args.sigma_db} dB, beta={args.beta}, P0={args.p0} dBm")
+    if (solver_beta, solver_p0) != (args.beta, args.p0):
+        print(f"  solver assumes beta={solver_beta}, P0={solver_p0} dBm "
+              f"(MISSPECIFIED on purpose - modes 1/3 are biased and their CRLB "
+              f"does not bound them)")
     print(f"  ranging        sigma_d={args.sigma_d} m, b_true={args.b_true} m")
     print(f"  multistart     50 LHS candidates -> 30 survivors -> k={k}"
           f"{' (no polish)' if args.no_polish else ''}")
@@ -130,6 +154,9 @@ def main() -> None:
         seed=args.seed,
         k=k,
         polish_centroids=not args.no_polish,
+        p0_nominal_dbm=solver_p0,
+        beta_nominal=solver_beta,
+        mc_trials=args.mc_trials,
     )
 
     print(format_comparison_table(comparison_table(results)))

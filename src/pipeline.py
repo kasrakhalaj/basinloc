@@ -48,6 +48,7 @@ from .clustering import (
 )
 from .crlb import CrlbResult, range_crlb, rssi_crlb
 from .geometry import DEFAULT_GEO, GeoConfig
+from .metrics import MonteCarloEfficiency, monte_carlo_efficiency
 from .propagation import MeasurementConfig
 from .solver import SolveResult, SolverConfig
 
@@ -122,6 +123,10 @@ class PipelineResult:
         The anchor layout.
     notes:
         Any caveats attached to this run (ablation flags, skipped diagnostics).
+    mc:
+        Ensemble efficiency benchmark over repeated noise draws, or ``None`` when the
+        run did not request one. This - not :attr:`best_error_m` - is the quantity the
+        CRLB bounds, so any efficiency claim should cite ``mc.efficiency``.
     """
 
     cfg: SolverConfig
@@ -136,6 +141,7 @@ class PipelineResult:
     anchors: np.ndarray
     seed: int | None = None
     notes: tuple[str, ...] = ()
+    mc: MonteCarloEfficiency | None = None
 
     # -- Convenience accessors --------------------------------------------------
 
@@ -187,6 +193,7 @@ def run_pipeline(
     seed: int | None = None,
     points: np.ndarray | None = None,
     run_basin_check: bool = True,
+    mc_trials: int = 0,
 ) -> PipelineResult:
     """Run the full multistart pipeline for one mode.
 
@@ -218,6 +225,11 @@ def run_pipeline(
         ``2 * k`` extra solves, which is worth skipping in Monte Carlo loops. It is
         also skipped automatically when ``polish_centroids=False``, since without a
         converged centroid solution there is nothing to compare the probes against.
+    mc_trials:
+        When positive, additionally run :func:`src.metrics.monte_carlo_efficiency` with
+        this many noise redraws and attach it as :attr:`PipelineResult.mc`. Costs
+        ``mc_trials`` extra solves, hence off by default - but any *efficiency* claim
+        needs it, because the CRLB bounds an ensemble RMSE and not one draw's error.
 
     Returns
     -------
@@ -301,6 +313,18 @@ def run_pipeline(
             joint_bias=cfg.is_constrained,
         )
 
+    # Stage 7 (optional): the ensemble benchmark. Seeded off the run seed but offset,
+    # so the MC noise draws are reproducible yet independent of the draw that produced
+    # ``z`` - reusing the same stream would correlate the benchmark with this trial.
+    mc = None
+    if mc_trials > 0:
+        mc = monte_carlo_efficiency(
+            p_true, anchors, cfg, meas_cfg,
+            n_trials=mc_trials,
+            seed=None if seed is None else seed + 10_000,
+            crlb_rmse_bound_m=crlb.rmse_bound_m,
+        )
+
     return PipelineResult(
         cfg=cfg,
         candidates=cand,
@@ -314,6 +338,7 @@ def run_pipeline(
         anchors=np.asarray(anchors, dtype=float),
         seed=seed,
         notes=tuple(notes),
+        mc=mc,
     )
 
 
@@ -327,6 +352,8 @@ def run_all_modes(
     modes: tuple[int, ...] | None = None,
     seed: int | None = None,
     points: np.ndarray | None = None,
+    p0_nominal_dbm: float | None = None,
+    beta_nominal: float | None = None,
     **pipeline_kwargs: Any,
 ) -> list[PipelineResult]:
     """Run every mode against its own measurements on a *shared* candidate set.
@@ -349,11 +376,25 @@ def run_all_modes(
         Which modes to run. Defaults to ``tuple(sorted(z_by_mode))``.
     points:
         Pre-generated shared candidates; generated once if omitted.
+    p0_nominal_dbm, beta_nominal:
+        The propagation parameters the *solver* assumes: held fixed in mode 1, used as
+        the initial guess in mode 2, and used to evaluate the RSSI CRLB. Both default
+        to the corresponding **true** values in ``meas_cfg``, which is what makes mode 1
+        correctly specified and makes its position-only CRLB the right bound for it.
+
+        Passing a value that differs from ``meas_cfg`` deliberately misspecifies the
+        RSSI modes, which is a legitimate experiment - but it must be explicit. Before
+        these arguments existed the nominals silently fell back to the module defaults
+        (``beta=3``, ``P0=-30 dBm``) regardless of the channel actually simulated, so
+        any caller sweeping ``beta`` generated data at one exponent and solved at
+        another without saying so.
     pipeline_kwargs:
         Forwarded to :func:`run_pipeline` (``n_survivors``, ``k``,
         ``polish_centroids``, ``run_basin_check``, ...).
     """
     geo = geo or DEFAULT_GEO
+    p0_nom = meas_cfg.rssi.p0_dbm if p0_nominal_dbm is None else p0_nominal_dbm
+    beta_nom = meas_cfg.rssi.beta if beta_nominal is None else beta_nominal
     modes = modes or tuple(sorted(z_by_mode))
     if any(m not in z_by_mode for m in modes):
         raise ValueError(f"z_by_mode must contain every mode in {modes}")
@@ -366,7 +407,11 @@ def run_all_modes(
         run_pipeline(
             z_by_mode[m],
             anchors,
-            SolverConfig(mode=m, geo=geo),
+            SolverConfig(
+                mode=m, geo=geo,
+                p0_nominal_dbm=p0_nom,
+                beta_nominal=beta_nom,
+            ),
             meas_cfg,
             p_true,
             seed=seed,

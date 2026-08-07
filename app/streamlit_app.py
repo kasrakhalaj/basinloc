@@ -140,6 +140,17 @@ def sidebar_controls() -> dict:
                  "never discards a cluster.",
         )
 
+    with st.sidebar.expander("Ensemble benchmark (Monte Carlo)", expanded=False):
+        st.caption(
+            "The CRLB bounds the RMSE over many noise draws, so a single run's error "
+            "is not an efficiency. Enable this to redraw noise and get the honest number."
+        )
+        mc_trials = st.select_slider(
+            "Noise redraws per mode", options=[0, 25, 50, 100, 200], value=0,
+            help="0 skips the benchmark. Each redraw is one extra solve per mode, so "
+                 "200 means 800 solves - expect it to take a while.",
+        )
+
     return dict(
         city=city, lat=lat, lon=lon, extent_m=extent_km * 1000.0,
         n_anchors=n_anchors, seed=int(seed),
@@ -147,6 +158,7 @@ def sidebar_controls() -> dict:
         sigma_d=sigma_d, b_true=b_true,
         k="auto" if k_choice == "auto" else int(k_choice),
         polish=polish, basin_check=basin_check,
+        mc_trials=int(mc_trials),
     )
 
 
@@ -183,6 +195,13 @@ def run_scenario(settings: dict) -> dict:
         k=settings["k"],
         polish_centroids=settings["polish"],
         run_basin_check=settings["basin_check"],
+        # The solver must assume the same propagation parameters that generated the
+        # data. Before this was threaded through, moving the beta/P0 sliders changed
+        # the measurements but not the solver's assumed values or the CRLB - a silent
+        # misspecification that was invisible in the app.
+        p0_nominal_dbm=settings["p0"],
+        beta_nominal=settings["beta"],
+        mc_trials=settings["mc_trials"],
     )
 
     return dict(
@@ -361,6 +380,7 @@ def results_panel(scenario: dict) -> None:
 
     display = df[[
         "label", "best_error_m", "crlb_rmse_bound_m", "crlb_ratio",
+        "mc_rmse_m", "mc_efficiency", "mc_n_trials",
         "rmse_m", "bias_magnitude_m", "best_objective",
         "n_distinct", "n_clusters", "all_basins_consistent", "n_converged",
     ]].copy()
@@ -375,6 +395,9 @@ def results_panel(scenario: dict) -> None:
         "best_error_m": "Error (m)",
         "crlb_rmse_bound_m": "CRLB (m)",
         "crlb_ratio": "Error / CRLB",
+        "mc_rmse_m": "MC RMSE (m)",
+        "mc_efficiency": "Efficiency",
+        "mc_n_trials": "MC trials",
         "rmse_m": "RMSE all (m)",
         "bias_magnitude_m": "Bias (m)",
         "best_objective": "Objective",
@@ -386,10 +409,18 @@ def results_panel(scenario: dict) -> None:
     st.dataframe(
         display.style.format({
             "Error (m)": "{:.1f}", "CRLB (m)": "{:.1f}", "Error / CRLB": "{:.2f}",
+            "MC RMSE (m)": "{:.1f}", "Efficiency": "{:.2f}",
             "RMSE all (m)": "{:.1f}", "Bias (m)": "{:.1f}", "Objective": "{:.4g}",
         }),
         width="stretch",
         hide_index=True,
+    )
+    st.caption(
+        "**Error / CRLB** is a single noise draw against a bound on the *ensemble* "
+        "RMSE, so values below 1 are ordinary luck, not a broken bound - and the "
+        "pipeline's best-of-k selection makes it a biased statistic the CRLB does not "
+        "bound at all. **Efficiency** (MC RMSE / CRLB) is the comparable number; enable "
+        "the ensemble benchmark in the sidebar to populate it."
     )
 
     # -- Bar chart: achieved error against the bound ------------------------

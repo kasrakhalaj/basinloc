@@ -26,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from src.anchors import generate_anchors
+from src.anchors import generate_anchors, generate_target
 from src.candidates import (
     DEFAULT_N_CANDIDATES,
     DEFAULT_N_SURVIVORS,
@@ -41,6 +41,7 @@ from src.clustering import (
     cluster_candidates,
     polish,
 )
+from src.crlb import range_crlb
 from src.geometry import DEFAULT_GEO
 from src.metrics import (
     COMPARISON_COLUMNS,
@@ -49,6 +50,7 @@ from src.metrics import (
     crlb_efficiency,
     error_metrics,
     format_comparison_table,
+    monte_carlo_efficiency,
 )
 from src.pipeline import UNPOLISHED_STATUS, run_all_modes, run_pipeline
 from src.propagation import (
@@ -407,6 +409,57 @@ def test_all_modes_share_one_candidate_set(all_mode_results):
         assert res.candidates.points == pytest.approx(reference)
 
 
+def test_solver_nominals_default_to_the_simulated_channel():
+    """The solver must assume the channel that actually generated the data.
+
+    Regression test. ``run_all_modes`` used to build ``SolverConfig(mode=m, geo=geo)``
+    with the module-default nominals (beta=3, P0=-30 dBm) no matter what channel
+    ``meas_cfg`` described. Any caller sweeping beta therefore generated data at one
+    exponent and solved at another, silently misspecifying mode 1 and evaluating the
+    RSSI CRLB at the wrong beta - with no visible symptom on default settings, where
+    the two happened to agree.
+    """
+    off_default = MeasurementConfig(
+        rssi=RssiParams(p0_dbm=-42.0, beta=3.7, sigma_db=RSSI_PARAMS.sigma_db),
+        range_=RANGE_PARAMS,
+    )
+    assert (off_default.rssi.beta, off_default.rssi.p0_dbm) != (
+        SolverConfig(mode=1).beta_nominal,
+        SolverConfig(mode=1).p0_nominal_dbm,
+    ), "fixture must differ from the defaults or the test cannot detect the bug"
+
+    anchors = generate_anchors(10, DEFAULT_GEO, seed=7)
+    p_true = generate_target(DEFAULT_GEO, seed=7)
+    rng = np.random.default_rng(7)
+    z_rssi = simulate_rssi_measurements(p_true, anchors, off_default.rssi, rng)
+    z_range = simulate_range_measurements(p_true, anchors, off_default.range_, rng)
+
+    results = run_all_modes(
+        {1: z_rssi, 2: z_rssi, 3: z_range, 4: z_range},
+        anchors, off_default, p_true, geo=DEFAULT_GEO, seed=7,
+    )
+
+    for res in results:
+        assert res.cfg.beta_nominal == pytest.approx(off_default.rssi.beta)
+        assert res.cfg.p0_nominal_dbm == pytest.approx(off_default.rssi.p0_dbm)
+
+
+def test_solver_nominals_can_be_misspecified_on_purpose():
+    """Overriding the nominals is still allowed - it just has to be explicit."""
+    anchors = generate_anchors(10, DEFAULT_GEO, seed=11)
+    p_true = generate_target(DEFAULT_GEO, seed=11)
+    rng = np.random.default_rng(11)
+    z_rssi = simulate_rssi_measurements(p_true, anchors, RSSI_PARAMS, rng)
+    z_range = simulate_range_measurements(p_true, anchors, RANGE_PARAMS, rng)
+
+    results = run_all_modes(
+        {1: z_rssi, 3: z_range}, anchors, MEAS_CFG, p_true,
+        geo=DEFAULT_GEO, seed=11, beta_nominal=RSSI_PARAMS.beta + 0.8,
+    )
+    for res in results:
+        assert res.cfg.beta_nominal == pytest.approx(RSSI_PARAMS.beta + 0.8)
+
+
 def test_constrained_pipeline_uses_the_augmented_crlb(all_mode_results):
     """Modes 2 and 4 must be judged against the larger, augmented bound."""
     by_mode = {r.cfg.mode: r for r in all_mode_results}
@@ -541,6 +594,99 @@ def test_crlb_efficiency_ratio():
     assert crlb_efficiency(20.0, 10.0) == pytest.approx(2.0)
     assert crlb_efficiency(10.0, 10.0) == pytest.approx(1.0)
     assert np.isinf(crlb_efficiency(10.0, 0.0))
+
+
+# -- The ensemble benchmark ------------------------------------------------------
+#
+# Whether the *estimator* attains the CRLB is already established at 500 trials per
+# mode in test_crlb_correctness.py. These tests cover the reusable helper and its
+# pipeline wiring instead: that it reports the ensemble quantity, separates bias from
+# scatter, and never invents an efficiency figure it was not given a bound for.
+
+def test_monte_carlo_efficiency_reports_the_ensemble_not_one_draw():
+    """The helper's RMSE must land near the bound where the model is correct.
+
+    Mode 3 with ``b_true = 0`` is correctly specified. Tolerance matches the
+    convention in test_crlb_correctness.py ([0.7, 1.5] x CRLB) - at these trial
+    counts a tighter band would flake for sampling reasons, not correctness ones.
+    """
+    unbiased = MeasurementConfig(
+        rssi=RSSI_PARAMS, range_=RangeParams(sigma_d_m=30.0, b_true_m=0.0)
+    )
+    bound = range_crlb(P_TRUE, ANCHORS, sigma_d_m=30.0).rmse_bound_m
+
+    mc = monte_carlo_efficiency(
+        P_TRUE, ANCHORS, SolverConfig(mode=3, geo=GEO), unbiased,
+        n_trials=200, seed=4242, crlb_rmse_bound_m=bound,
+    )
+
+    assert mc.n_trials >= 190, f"{mc.n_failed}/200 solves failed to converge"
+    assert 0.7 <= mc.efficiency <= 1.5, (
+        f"mode 3 RMSE {mc.rmse_m:.1f} m vs CRLB {bound:.1f} m = {mc.efficiency:.2f}"
+    )
+    # Correctly specified => the error is scatter, not a systematic offset.
+    assert mc.bias_magnitude_m < mc.rmse_m
+
+
+def test_monte_carlo_efficiency_separates_bias_from_scatter():
+    """Mode 3 under a true NLOS bias must show up as bias, not just a larger RMSE.
+
+    This is the distinction that makes the reported efficiency interpretable: a
+    misspecified estimator is not bounded by the unbiased CRLB at all, and the bias
+    column is what reveals it.
+    """
+    biased = MeasurementConfig(
+        rssi=RSSI_PARAMS, range_=RangeParams(sigma_d_m=30.0, b_true_m=40.0)
+    )
+    mc = monte_carlo_efficiency(
+        P_TRUE, ANCHORS, SolverConfig(mode=3, geo=GEO), biased,
+        n_trials=120, seed=99,
+    )
+    assert mc.bias_magnitude_m > 5.0, (
+        f"expected a systematic offset under a 40 m NLOS bias, got "
+        f"{mc.bias_magnitude_m:.2f} m"
+    )
+
+
+def test_monte_carlo_ci_brackets_the_point_estimate():
+    mc = monte_carlo_efficiency(
+        P_TRUE, ANCHORS, SolverConfig(mode=3, geo=GEO), MEAS_CFG,
+        n_trials=60, seed=5,
+    )
+    lo, hi = mc.rmse_ci_m
+    assert lo <= mc.rmse_m <= hi
+    assert np.isnan(mc.efficiency), "no bound supplied => efficiency must not be invented"
+
+
+def test_pipeline_attaches_the_benchmark_only_when_asked():
+    """mc_trials defaults to 0, so the extra solves are strictly opt-in."""
+    without = run_pipeline(
+        _measurements(3), ANCHORS, SolverConfig(mode=3, geo=GEO), MEAS_CFG, P_TRUE,
+        seed=SEED, run_basin_check=False,
+    )
+    assert without.mc is None
+
+    with_mc = run_pipeline(
+        _measurements(3), ANCHORS, SolverConfig(mode=3, geo=GEO), MEAS_CFG, P_TRUE,
+        seed=SEED, run_basin_check=False, mc_trials=25,
+    )
+    assert with_mc.mc is not None
+    assert with_mc.mc.n_trials + with_mc.mc.n_failed == 25
+
+
+def test_comparison_table_renders_absent_benchmark_as_a_dash():
+    """An unrun benchmark must never render as a number that reads like a result."""
+    res = run_pipeline(
+        _measurements(3), ANCHORS, SolverConfig(mode=3, geo=GEO), MEAS_CFG, P_TRUE,
+        seed=SEED, run_basin_check=False,
+    )
+    rows = comparison_table([res])
+    assert rows[0]["mc_n_trials"] == 0
+    assert np.isnan(rows[0]["mc_rmse_m"])
+
+    text = format_comparison_table(rows)
+    assert "MC RMSE (m)" in text
+    assert "nan" not in text.lower()
 
 
 def test_count_distinct_solutions_collapses_near_duplicates(all_mode_results):

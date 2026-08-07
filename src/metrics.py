@@ -29,12 +29,28 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .solver import SolveResult
+from .propagation import (
+    simulate_range_measurements,
+    simulate_rssi_measurements,
+)
+from .solver import SolveResult, solve_localization
 
 #: Converged positions closer than this collapse to one distinct solution, metres.
 #: Matches :data:`src.clustering.DEFAULT_SAME_OPTIMUM_TOL_M` deliberately: both answer
 #: "are these the same optimum?" and they should not disagree.
 DEFAULT_DISTINCT_TOL_M = 1.0
+
+#: Default Monte Carlo trial count for the ensemble-efficiency benchmark.
+DEFAULT_MC_TRIALS = 100
+
+#: Default starting-point jitter for the ensemble benchmark, metres. Matches the
+#: efficiency experiment's convention (``JITTER_M`` in ``experiments/analysis.py``):
+#: the CRLB is a *local* bound, so starts are perturbed around the truth to isolate
+#: estimator efficiency from global-convergence failures.
+DEFAULT_MC_JITTER_M = 300.0
+
+#: Bootstrap resamples for the RMSE confidence interval.
+DEFAULT_MC_N_BOOT = 2000
 
 
 @dataclass(frozen=True)
@@ -103,12 +119,130 @@ def error_metrics(positions: np.ndarray, p_true: np.ndarray) -> ErrorMetrics:
 def crlb_efficiency(achieved_rmse_m: float, crlb_rmse_bound_m: float) -> float:
     """Ratio ``achieved / bound``. 1.0 is exactly efficient; lower is suspicious.
 
+    The numerator must be an **ensemble** RMSE over repeated noise draws
+    (:func:`monte_carlo_efficiency`) for the ratio to mean "efficiency". Feeding it a
+    single trial's error yields a ratio that is below 1 about half the time even for a
+    correct, efficient estimator, because one draw of a random variable is routinely
+    smaller than its own RMS. ``ModeComparisonRow.crlb_ratio`` does exactly that and is
+    labelled a single-draw diagnostic for the reader, not an efficiency.
+
     Returns ``inf`` when the bound is zero or non-positive, which only happens for a
     degenerate FIM that :mod:`src.crlb` would normally have rejected outright.
     """
     if not np.isfinite(crlb_rmse_bound_m) or crlb_rmse_bound_m <= 0.0:
         return float("inf")
     return float(achieved_rmse_m / crlb_rmse_bound_m)
+
+
+@dataclass(frozen=True)
+class MonteCarloEfficiency:
+    """Ensemble RMSE over repeated noise draws, and its ratio to the CRLB.
+
+    This is the quantity that the CRLB actually bounds. A single run's
+    ``best_error_m`` is one realization of a random variable whose *root-mean-square*
+    over the noise ensemble is what the bound constrains; comparing one draw against
+    it is a category error, and yields ratios below 1 roughly half the time even for a
+    perfectly correct estimator.
+
+    Attributes
+    ----------
+    rmse_m:
+        Root-mean-square position error over all successful trials.
+    rmse_ci_m:
+        Percentile bootstrap 95% interval for ``rmse_m``. Without it, a ratio of 0.95
+        and a ratio of 1.6 can be indistinguishable at this trial count.
+    efficiency:
+        ``rmse_m / crlb_rmse_bound_m``. Near 1 means the estimator attains the bound.
+    bias_magnitude_m:
+        Norm of the mean error vector - separates *bias* (model misspecification) from
+        *variance* (noise). An efficient-looking RMSE with large bias is not efficient,
+        it is a biased estimator that the unbiased CRLB does not bound at all.
+    n_trials, n_failed:
+        Trials attempted successfully, and trials whose solve did not converge.
+    """
+
+    rmse_m: float
+    rmse_ci_m: tuple[float, float]
+    efficiency: float
+    bias_magnitude_m: float
+    n_trials: int
+    n_failed: int
+
+
+def monte_carlo_efficiency(
+    p_true,
+    anchors,
+    cfg,
+    meas_cfg,
+    n_trials: int = DEFAULT_MC_TRIALS,
+    seed: int | None = None,
+    jitter_m: float = DEFAULT_MC_JITTER_M,
+    crlb_rmse_bound_m: float | None = None,
+    n_boot: int = DEFAULT_MC_N_BOOT,
+) -> MonteCarloEfficiency:
+    """Estimate the ensemble RMSE of the local estimator and compare it to the CRLB.
+
+    Redraws the measurement noise ``n_trials`` times against a *fixed* geometry and
+    solves each draw, so the spread reflects noise only. Starting points are jittered
+    within ``jitter_m`` of the truth rather than drawn globally: the CRLB is a local
+    bound on an estimator that has found the right basin, so a global-search failure
+    would contaminate the efficiency figure with a different phenomenon. The global
+    search is what the multistart pipeline is measured on separately.
+
+    Non-converged trials are counted in ``n_failed`` and excluded from the RMSE rather
+    than folded in at whatever point IPOPT abandoned - including them would report a
+    number that is neither the estimator's RMSE nor a bound violation.
+
+    Parameters
+    ----------
+    crlb_rmse_bound_m:
+        The bound to compare against, normally ``PipelineResult.crlb.rmse_bound_m``.
+        When omitted, ``efficiency`` is ``nan`` and only the RMSE is reported.
+    """
+    p_true = np.asarray(p_true, dtype=float)
+    rng = np.random.default_rng(seed)
+    errors: list[np.ndarray] = []
+    n_failed = 0
+
+    for _ in range(int(n_trials)):
+        if cfg.uses_rssi:
+            z = simulate_rssi_measurements(p_true, anchors, meas_cfg.rssi, rng)
+        else:
+            z = simulate_range_measurements(p_true, anchors, meas_cfg.range_, rng)
+
+        x0 = p_true + rng.normal(0.0, jitter_m, size=2)
+        res = solve_localization(z, anchors, cfg, meas_cfg, x0=x0)
+        if res.converged:
+            errors.append(np.asarray(res.position, dtype=float) - p_true)
+        else:
+            n_failed += 1
+
+    if not errors:
+        nan = float("nan")
+        return MonteCarloEfficiency(
+            rmse_m=nan, rmse_ci_m=(nan, nan), efficiency=nan,
+            bias_magnitude_m=nan, n_trials=0, n_failed=n_failed,
+        )
+
+    err = np.asarray(errors)                        # (n, 2)
+    sq = np.sum(err**2, axis=1)                     # squared 2-D error per trial
+    rmse = float(np.sqrt(sq.mean()))
+    bias = float(np.linalg.norm(err.mean(axis=0)))
+
+    idx = rng.integers(0, len(sq), size=(int(n_boot), len(sq)))
+    boot = np.sqrt(sq[idx].mean(axis=1))
+    lo, hi = (float(v) for v in np.percentile(boot, [2.5, 97.5]))
+
+    eff = (
+        crlb_efficiency(rmse, crlb_rmse_bound_m)
+        if crlb_rmse_bound_m is not None
+        else float("nan")
+    )
+
+    return MonteCarloEfficiency(
+        rmse_m=rmse, rmse_ci_m=(lo, hi), efficiency=eff,
+        bias_magnitude_m=bias, n_trials=len(errors), n_failed=n_failed,
+    )
 
 
 def count_distinct_solutions(
@@ -186,6 +320,11 @@ class ModeComparisonRow:
         of raw cluster centroids.
     n_converged:
         How many final solves reported convergence.
+    mc_rmse_m, mc_efficiency, mc_n_trials, mc_n_failed:
+        Ensemble benchmark of the *local estimator* (:class:`MonteCarloEfficiency`),
+        when the pipeline ran one. ``mc_rmse_m`` is what the CRLB actually bounds;
+        ``mc_efficiency = mc_rmse_m / crlb_rmse_bound_m`` is the honest efficiency
+        figure. ``mc_rmse_m`` is ``nan`` when the pipeline ran with ``mc_trials=0``.
     """
 
     mode: int
@@ -202,6 +341,10 @@ class ModeComparisonRow:
     basin_check_ran: bool
     polished: bool
     n_converged: int
+    mc_rmse_m: float
+    mc_efficiency: float
+    mc_n_trials: int
+    mc_n_failed: int
 
 
 #: Column order for :func:`comparison_table` output, for stable rendering.
@@ -214,6 +357,10 @@ COMPARISON_COLUMNS = (
     "bias_magnitude_m",
     "crlb_rmse_bound_m",
     "crlb_ratio",
+    "mc_rmse_m",
+    "mc_efficiency",
+    "mc_n_trials",
+    "mc_n_failed",
     "n_distinct",
     "n_clusters",
     "all_basins_consistent",
@@ -242,6 +389,11 @@ def comparison_row(result) -> ModeComparisonRow:
         result.final_solutions, converged_only=result.polished
     )
 
+    # The ensemble benchmark is optional (it costs n_trials extra solves), so a result
+    # without one reports nan rather than silently reusing the single-trial number.
+    mc = getattr(result, "mc", None)
+    nan = float("nan")
+
     return ModeComparisonRow(
         mode=result.cfg.mode,
         label=result.cfg.label,
@@ -251,6 +403,10 @@ def comparison_row(result) -> ModeComparisonRow:
         bias_magnitude_m=metrics.bias_magnitude_m,
         crlb_rmse_bound_m=float(bound),
         crlb_ratio=crlb_efficiency(best_err, bound),
+        mc_rmse_m=mc.rmse_m if mc is not None else nan,
+        mc_efficiency=mc.efficiency if mc is not None else nan,
+        mc_n_trials=mc.n_trials if mc is not None else 0,
+        mc_n_failed=mc.n_failed if mc is not None else 0,
         n_distinct=n_distinct,
         n_clusters=result.clusters.k,
         all_basins_consistent=all(c.consistent for c in result.basin_checks),
@@ -284,7 +440,8 @@ def format_comparison_table(rows: list[dict]) -> str:
         "best_error_m": "err (m)",
         "best_objective": "objective",
         "crlb_rmse_bound_m": "CRLB (m)",
-        "crlb_ratio": "ratio",
+        "mc_rmse_m": "MC RMSE (m)",
+        "mc_efficiency": "efficiency",
         "n_distinct": "distinct",
         "n_clusters": "clusters",
         "all_basins_consistent": "basins ok",
@@ -295,6 +452,10 @@ def format_comparison_table(rows: list[dict]) -> str:
         # "yes" - that would claim verification that did not happen.
         if key == "all_basins_consistent" and not row.get("basin_check_ran", True):
             return "n/a"
+        # An absent ensemble benchmark renders as "-", never as a number that could be
+        # mistaken for a measured efficiency.
+        if key in ("mc_rmse_m", "mc_efficiency") and not row.get("mc_n_trials", 0):
+            return "-"
         return _fmt(row[key])
 
     widths = {
