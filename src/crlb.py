@@ -205,7 +205,11 @@ def constrained_crlb(
     active: tuple[str, ...] = (),
     cond_limit: float = DEFAULT_COND_LIMIT,
 ) -> CrlbResult:
-    """Constrained CRLB with a set of box constraints held active.
+    """Active-set local equality-constrained benchmark for pinned box coordinates.
+
+    This is not presented as the formal CRLB of the original inequality-constrained
+    estimator, whose boundary distribution is nonregular. It is the local benchmark
+    obtained after treating the observed active set as equality constraints.
 
     When a nuisance parameter is estimated at a *bound* rather than in the interior,
     the ordinary CRLB is the wrong reference. Gorman & Hero (1990) show the constrained
@@ -241,7 +245,7 @@ def constrained_crlb(
       *no* unbiased estimator exists at all. Treat the result as a **local benchmark,
       not a guaranteed floor**, and see docs/LITERATURE.md for the Lehmann-unbiased
       alternative.
-    - Real runs mix pinned and interior trials, so neither this bound nor the augmented
+    - Real runs mix pinned and interior trials, so neither this benchmark nor the augmented
       one describes the ensemble on its own; the honest reference is a mixture weighted
       by the pinning rate (see :func:`mixture_bound`).
 

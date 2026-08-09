@@ -259,7 +259,8 @@ def run_pipeline(
 
     if active:
         notes.append(
-            "bound-aware CRLB pins active nuisance constraints " + ", ".join(active)
+            "active-set local equality-constrained benchmark pins nuisance coordinates "
+            + ", ".join(active)
             + "; crlb_free retains the ordinary augmented reference"
         )
     if position_boundary_hit:

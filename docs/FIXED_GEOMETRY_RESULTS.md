@@ -35,15 +35,18 @@ the bound for one homogeneous regular ensemble. The high `P0` rate is itself a m
 identifiability finding.
 
 For Mode 4 with true common bias `b=0`, the estimated bias hit its lower boundary in
-49.0% of trials. This is close to the expected half-continuous/half-pinned boundary
-regime. The separate references are:
+49.0% of trials. This is consistent with the expected one-sided boundary behavior;
+an exact 50/50 law is not asserted because it depends on local regularity and symmetry.
+The separate references are:
 
 - ordinary free augmented CRLB: 20.87 m;
-- active-`b` constrained CRLB: 19.10 m;
+- active-set local equality-constrained benchmark: 19.10 m;
 - descriptive 49%-weighted RMS mixture: 20.03 m;
 - empirical Mode 4 RMSE: 19.75 m.
 
-The mixture number is labelled descriptive, not a universal constrained CRLB. When
+The active-set number is not claimed as the formal CRLB of the original inequality-
+constrained estimator. The mixture number is descriptive, not a universal constrained
+CRLB. When
 the true common bias was 40 m, Mode 4 had zero boundary hits and the ordinary augmented
 CRLB of 20.87 m matched its 20.95 m empirical RMSE.
 
