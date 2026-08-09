@@ -42,6 +42,21 @@ def _summary(errors: list[float], failures: int, attempted: int) -> dict:
             "p95_error_m": float(np.quantile(values, .95))}
 
 
+def _bootstrap_rmse_ci(errors: list[float], seed: int) -> list[float]:
+    values=np.asarray(errors,float); rng=np.random.default_rng(seed)
+    samples=rng.choice(values,(2000,len(values)),replace=True)
+    return np.quantile(np.sqrt(np.mean(samples**2,axis=1)),[.025,.975]).tolist()
+
+
+def _paired_mean_ci(a: list[float], b: list[float], seed: int) -> dict:
+    a,b=np.asarray(a,float),np.asarray(b,float); keep=np.isfinite(a)&np.isfinite(b)
+    diff=a[keep]-b[keep]; rng=np.random.default_rng(seed)
+    boot=np.mean(rng.choice(diff,(2000,len(diff)),replace=True),axis=1)
+    return {"mean_difference_m":float(np.mean(diff)),
+            "bootstrap_95_ci_m":np.quantile(boot,[.025,.975]).tolist(),
+            "paired_trials":int(len(diff))}
+
+
 def _at_boundary(value: float, lower: float, upper: float) -> bool:
     tolerance = max(1e-6, 1e-3*(upper-lower))
     return abs(value-lower) <= tolerance or abs(value-upper) <= tolerance
@@ -66,6 +81,7 @@ def _clean_study(n_trials: int, rng: np.random.Generator) -> tuple[dict, dict[st
         bound = (rssi_crlb(P_TRUE, ANCHORS, RSSI.sigma_db, RSSI.beta)
                  if mode == 1 else range_crlb(P_TRUE, ANCHORS, RANGE.sigma_d_m))
         output[f"mode_{mode}"] = {**_summary(errors, failures, n_trials),
+                                  "rmse_bootstrap_95_ci_m":_bootstrap_rmse_ci(errors,SEED+mode),
                                   "crlb_rmse_m": bound.rmse_bound_m,
                                   "rmse_over_crlb": float(np.sqrt(np.mean(np.square(errors)))/bound.rmse_bound_m)}
         cumulative[f"mode_{mode}"] = curve
@@ -79,7 +95,7 @@ def _range_nlos_study(n_trials: int, rng: np.random.Generator) -> dict:
         "mode4_ls_common_b": SolverConfig(mode=4, geo=DEFAULT_GEO, loss="squared", b_max_m=200),
         "mode4_huber_common_b": SolverConfig(mode=4, geo=DEFAULT_GEO, loss="huber", b_max_m=200),
     }
-    records = {condition:{name:{"errors":[],"failures":0,"boundary":0,"b":[]}
+    records = {condition:{name:{"errors":[],"paired":[],"failures":0,"boundary":0,"b":[]}
                          for name in configs} for condition in ("common_0m","common_40m","link_specific")}
     distances = np.linalg.norm(ANCHORS-P_TRUE,axis=1)
     for _ in range(n_trials):
@@ -93,8 +109,9 @@ def _range_nlos_study(n_trials: int, rng: np.random.Generator) -> dict:
                 result=solve_localization(z,ANCHORS,cfg,MEAS,x0=GOOD_START)
                 cell=records[condition][name]
                 if not result.converged:
-                    cell["failures"] += 1; continue
-                cell["errors"].append(float(np.linalg.norm(result.position-P_TRUE)))
+                    cell["failures"] += 1; cell["paired"].append(float("nan")); continue
+                error=float(np.linalg.norm(result.position-P_TRUE))
+                cell["errors"].append(error); cell["paired"].append(error)
                 if "b" in result.params:
                     b=float(result.params["b"]); cell["b"].append(b)
                     cell["boundary"] += int(_at_boundary(b,0,200))
@@ -107,6 +124,12 @@ def _range_nlos_study(n_trials: int, rng: np.random.Generator) -> dict:
                 summary.update(boundary_hit_rate=cell["boundary"]/len(cell["b"]),
                                mean_b_hat_m=float(np.mean(cell["b"])))
             summaries[condition][name]=summary
+        baseline=estimators["mode3_ls_b0"]["paired"]
+        condition_index=("common_0m","common_40m","link_specific").index(condition)
+        summaries[condition]["paired_mean_error_vs_mode3_ls"]={
+            name:_paired_mean_ci(cell["paired"],baseline,SEED+100*condition_index+j)
+            for j,(name,cell) in enumerate(estimators.items())
+        }
 
     free=range_crlb(P_TRUE,ANCHORS,RANGE.sigma_d_m,joint_bias=True)
     pinned=constrained_crlb(range_fim_augmented(P_TRUE,ANCHORS,RANGE.sigma_d_m),
