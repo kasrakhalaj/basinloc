@@ -170,9 +170,10 @@ def _svg(curves: dict[str,list[float]], bounds: dict[str,float], path: Path) -> 
     plot_w,plot_h=width-left-right,height-top-bottom
     n=len(next(iter(curves.values()))); x=np.arange(1,n+1)
     finite=np.concatenate([np.asarray(v)[np.isfinite(v)] for v in curves.values()])
-    ymax=max(float(finite.max()),max(bounds.values()))*1.08; ymin=0.0
+    positive=np.r_[finite[finite>0],list(bounds.values())]
+    ymin=float(positive.min())/1.3; ymax=float(positive.max())*1.2
     def px(v): return left+(v-1)/max(n-1,1)*plot_w
-    def py(v): return top+(ymax-v)/(ymax-ymin)*plot_h
+    def py(v): return top+(np.log(ymax)-np.log(v))/(np.log(ymax)-np.log(ymin))*plot_h
     colors={"mode_1":"#2166ac","mode_3":"#b2182b"}; parts=[
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         '<rect width="100%" height="100%" fill="white"/>',
@@ -180,15 +181,16 @@ def _svg(curves: dict[str,list[float]], bounds: dict[str,float], path: Path) -> 
         f'<text class="title" x="{width/2}" y="25" text-anchor="middle">Fixed geometry: cumulative RMSE versus CRLB</text>',
         f'<line x1="{left}" y1="{top+plot_h}" x2="{left+plot_w}" y2="{top+plot_h}" stroke="black"/>',
         f'<line x1="{left}" y1="{top}" x2="{left}" y2="{top+plot_h}" stroke="black"/>']
-    for i in range(6):
-        value=ymax*i/5; y=py(value); parts += [f'<line x1="{left}" y1="{y:.1f}" x2="{left+plot_w}" y2="{y:.1f}" stroke="#ddd"/>',
-            f'<text x="{left-10}" y="{y+4:.1f}" text-anchor="end">{value:.1f}</text>']
+    for value in (10,20,50,100,200,500,1000,2000,5000):
+        if ymin <= value <= ymax:
+            y=py(value); parts += [f'<line x1="{left}" y1="{y:.1f}" x2="{left+plot_w}" y2="{y:.1f}" stroke="#ddd"/>',
+                f'<text x="{left-10}" y="{y+4:.1f}" text-anchor="end">{value:g}</text>']
     for key,curve in curves.items():
         points=' '.join(f'{px(i+1):.1f},{py(v):.1f}' for i,v in enumerate(curve) if np.isfinite(v))
         color=colors[key]; parts.append(f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="2"/>')
         y=py(bounds[key]); parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left+plot_w}" y2="{y:.1f}" stroke="{color}" stroke-dasharray="7 5"/>')
     parts += [f'<text x="{left+plot_w/2}" y="{height-18}" text-anchor="middle">Noise realizations</text>',
-              f'<text transform="translate(20 {top+plot_h/2}) rotate(-90)" text-anchor="middle">Position RMSE (m)</text>',
+              f'<text transform="translate(20 {top+plot_h/2}) rotate(-90)" text-anchor="middle">Position RMSE (m, log scale)</text>',
               f'<text x="{left+15}" y="{top+18}" fill="#2166ac">Mode 1 RMSE — dashed: CRLB</text>',
               f'<text x="{left+15}" y="{top+38}" fill="#b2182b">Mode 3 RMSE — dashed: CRLB</text>','</svg>']
     path.write_text('\n'.join(parts),encoding='utf-8')
