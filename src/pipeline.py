@@ -23,7 +23,14 @@ from .clustering import (
     cluster_candidates,
     polish,
 )
-from .crlb import CrlbResult, range_crlb, rssi_crlb
+from .crlb import (
+    CrlbResult,
+    constrained_crlb,
+    range_crlb,
+    range_fim_augmented,
+    rssi_crlb,
+    rssi_fim_augmented,
+)
 from .geometry import DEFAULT_GEO, GeoConfig
 from .metrics import MonteCarloEfficiency, monte_carlo_efficiency
 from .profiling import profile_nuisance_at_position
@@ -75,6 +82,9 @@ class PipelineResult:
     final_solutions: list[SolveResult]
     polished: bool
     crlb: CrlbResult
+    crlb_free: CrlbResult
+    active_nuisance_bounds: tuple[str, ...]
+    position_boundary_hit: bool
     p_true: np.ndarray
     z: np.ndarray
     anchors: np.ndarray
@@ -197,20 +207,65 @@ def run_pipeline(
         elif not run_basin_check:
             notes.append("run_basin_check=False: basin checks are vacuous")
 
-    # Stage 6: the CRLB at the true position, augmented when the mode estimates a
-    # nuisance parameter jointly.
+    # Stage 6: keep the ordinary/free CRLB separate from the local bound-aware
+    # benchmark. A constraint is active only when the reported optimum hits it.
     if cfg.uses_rssi:
-        crlb = rssi_crlb(
+        crlb_free = rssi_crlb(
             p_true, anchors,
             sigma_db=meas_cfg.rssi.sigma_db,
             beta=cfg.beta_nominal,
             joint_p0_beta=cfg.estimates_nuisance,
         )
     else:
-        crlb = range_crlb(
+        crlb_free = range_crlb(
             p_true, anchors,
             sigma_d_m=meas_cfg.range_.sigma_d_m,
             joint_bias=cfg.estimates_nuisance,
+        )
+
+    best = min(final_solutions, key=lambda result: result.objective)
+    lower, upper = cfg.bounds()
+    position_boundary_hit = bool(
+        cfg.uses_position_bounds
+        and np.any(
+            np.isclose(best.position, lower[:2], atol=1e-5, rtol=0.0)
+            | np.isclose(best.position, upper[:2], atol=1e-5, rtol=0.0)
+        )
+    )
+    active: list[str] = []
+    if cfg.estimates_nuisance:
+        for index, name in enumerate(cfg.var_names[2:], start=2):
+            value = best.params[name]
+            # Numerical optimizers need not return the bound bit-for-bit. Use a
+            # preregistered 0.1% box-width tolerance for boundary classification.
+            boundary_atol = max(1e-6, 1e-3 * (upper[index] - lower[index]))
+            if cfg.uses_nuisance_bounds and (
+                np.isclose(value, lower[index], atol=boundary_atol, rtol=0.0)
+                or np.isclose(value, upper[index], atol=boundary_atol, rtol=0.0)
+            ):
+                active.append(name)
+
+    if active and cfg.uses_rssi:
+        full_fim = rssi_fim_augmented(
+            p_true, anchors, meas_cfg.rssi.sigma_db, cfg.beta_nominal,
+            meas_cfg.rssi.d0_m,
+        )
+        crlb = constrained_crlb(full_fim, ("x", "y", "p0", "beta"), tuple(active))
+    elif active:
+        full_fim = range_fim_augmented(p_true, anchors, meas_cfg.range_.sigma_d_m)
+        crlb = constrained_crlb(full_fim, ("x", "y", "b"), tuple(active))
+    else:
+        crlb = crlb_free
+
+    if active:
+        notes.append(
+            "bound-aware CRLB pins active nuisance constraints " + ", ".join(active)
+            + "; crlb_free retains the ordinary augmented reference"
+        )
+    if position_boundary_hit:
+        notes.append(
+            "position hit the configured box; reported nuisance CCRB does not treat "
+            "position bounds as Fisher information"
         )
 
     # Stage 7 (optional): the ensemble benchmark. Seeded off the run seed but offset,
@@ -222,7 +277,9 @@ def run_pipeline(
             p_true, anchors, cfg, meas_cfg,
             n_trials=mc_trials,
             seed=None if seed is None else seed + 10_000,
-            crlb_rmse_bound_m=crlb.rmse_bound_m,
+            # Modes 2/4 mix interior and boundary regimes across realizations. Do not
+            # label a ratio to either single-trial bound as ensemble efficiency.
+            crlb_rmse_bound_m=(crlb_free.rmse_bound_m if not cfg.estimates_nuisance else None),
         )
 
     return PipelineResult(
@@ -233,6 +290,9 @@ def run_pipeline(
         final_solutions=final_solutions,
         polished=polish_centroids,
         crlb=crlb,
+        crlb_free=crlb_free,
+        active_nuisance_bounds=tuple(active),
+        position_boundary_hit=position_boundary_hit,
         p_true=np.asarray(p_true, dtype=float),
         z=np.asarray(z, dtype=float),
         anchors=np.asarray(anchors, dtype=float),

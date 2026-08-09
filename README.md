@@ -35,17 +35,21 @@ while mode 4 estimates and corrects the bias — the headline result of the proj
 
 ## Installation
 
-Tested on **Python 3.13.14**. The original spec called for 3.11; every dependency resolves
-and the full suite passes on 3.13, so no pin is applied. If you are on 3.11, nothing below
-changes.
+Tested and frozen on **Python 3.13.14**, CyIpopt 1.7.0 and Ipopt 3.14.19.
+For a reproducible Windows installation use the committed Conda environment:
 
-```
-pip install -r requirements.txt
+```powershell
+conda env create -f environment.yml
+conda activate basinloc
 ```
 
-`cyipopt` ships the IPOPT binary as a wheel on Windows, so no separate IPOPT install or
-PATH setup is needed. It installed and worked in this environment, so **the `pyomo` fallback
-path was never needed** (that fallback is only a contingency if `cyipopt` fails to build).
+CyIpopt is a Python wrapper around a separate Ipopt dependency. Its
+[official installation guide](https://cyipopt.readthedocs.io/stable/install.html)
+recommends Conda/conda-forge as the easiest Windows route; that installation supplies
+binary CyIpopt and Ipopt dependencies together. A generic pip installation must not be
+assumed to bundle Ipopt. `requirements.txt` pins the direct Python dependencies, while
+`environment.yml` is the portable environment and `environment-win64.lock.txt` pins the
+exact validated Windows binary builds.
 
 ---
 
@@ -66,7 +70,7 @@ effects are kept separate from the compact exact-Hessian core solver.
 ### Tests
 
 ```
-python -m pytest -q            # full suite: 98 tests
+python -m pytest -q            # full suite: 148 collected tests
 python -m pytest tests/test_solver_correctness.py -q   # the 4-mode zero-noise gate
 ```
 

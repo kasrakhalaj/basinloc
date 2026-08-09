@@ -93,6 +93,18 @@ def _z_by_mode(seed: int = SEED) -> dict[int, np.ndarray]:
     return {1: rssi, 2: rssi, 3: rng_z, 4: rng_z}
 
 
+def test_pipeline_uses_bound_aware_crlb_when_range_bias_pins_at_zero():
+    z = np.linalg.norm(ANCHORS - P_TRUE, axis=1)
+    result = run_pipeline(
+        z, ANCHORS, SolverConfig(mode=4, geo=GEO), MEAS_CFG, P_TRUE,
+        seed=91, run_basin_check=False,
+    )
+    position_only = range_crlb(P_TRUE, ANCHORS, RANGE_PARAMS.sigma_d_m)
+    assert result.active_nuisance_bounds == ("b",)
+    assert result.crlb.rmse_bound_m == pytest.approx(position_only.rmse_bound_m)
+    assert result.crlb_free.rmse_bound_m > result.crlb.rmse_bound_m
+
+
 @pytest.fixture(scope="module")
 def all_mode_results():
     """All four modes run once on a shared candidate set - reused across tests.

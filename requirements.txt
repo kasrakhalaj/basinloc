@@ -1,23 +1,17 @@
-# basinloc dependencies.
-#
-# Tested on Python 3.13.14 (the spec called for 3.11; every dependency resolves and
-# the full suite passes on 3.13, so no pin is applied - see the README).
-#
-# cyipopt ships the IPOPT binary as a wheel on Windows, so no separate IPOPT build or
-# PATH setup is needed. If it ever fails to install, that is the one dependency with a
-# fallback path worth discussing rather than working around silently.
-
-numpy>=1.26
-scipy>=1.11
-cyipopt>=1.4
+# Exact direct-dependency lock for the validated Python 3.13.14 environment.
+# On Windows, install environment.yml: CyIpopt wraps a separate Ipopt binary
+# dependency and a generic pip wheel is not guaranteed to provide it.
+numpy==2.5.1
+scipy==1.18.0
+cyipopt==1.7.0
 
 # Visualization / app
-streamlit>=1.30
-folium>=0.15
-streamlit-folium>=0.18
-plotly>=5.18
-pandas>=2.1
-openpyxl>=3.1
+streamlit==1.60.0
+folium==0.20.0
+streamlit-folium==0.27.3
+plotly==6.9.0
+pandas==3.0.5
+openpyxl==3.1.5
 
 # Tests
-pytest>=7.4
+pytest==9.1.1
