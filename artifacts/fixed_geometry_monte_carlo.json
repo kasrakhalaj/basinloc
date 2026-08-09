@@ -1,0 +1,358 @@
+{
+  "meta": {
+    "seed": 260809,
+    "fixed_target_m": [
+      1200.0,
+      -3400.0
+    ],
+    "fixed_anchors_m": [
+      [
+        -4787.652114698906,
+        -3610.7136913807335
+      ],
+      [
+        1745.0661240246573,
+        -7690.537964593059
+      ],
+      [
+        -6551.1443959319295,
+        -9199.654473307024
+      ],
+      [
+        -2083.637132160705,
+        7318.90666362159
+      ],
+      [
+        -4507.751543550517,
+        3118.110336881935
+      ],
+      [
+        -180.97493038922585,
+        -7989.566554580807
+      ],
+      [
+        -5550.360961565759,
+        5420.730391640174
+      ],
+      [
+        -8622.875105401738,
+        -8392.537642392626
+      ],
+      [
+        1415.9771423408383,
+        887.2028002070783
+      ],
+      [
+        8710.697448837349,
+        -3103.8956666124704
+      ]
+    ],
+    "good_start_m": [
+      1300.0,
+      -3500.0
+    ],
+    "elapsed_s": 25.822506000055,
+    "git_commit": "64875a3fb442b72fc61580e1db01448b82316a65"
+  },
+  "clean_modes_1_3": {
+    "mode_1": {
+      "n_attempted": 500,
+      "n_converged": 500,
+      "n_failed": 0,
+      "failure_rate": 0.0,
+      "rmse_m": 2390.8559367748394,
+      "median_error_m": 1822.5045280035247,
+      "p90_error_m": 3460.3558470944995,
+      "p95_error_m": 4312.954283400863,
+      "rmse_bootstrap_95_ci_m": [
+        2229.220320108356,
+        2563.970214811036
+      ],
+      "crlb_rmse_m": 2036.9225807961243,
+      "rmse_over_crlb": 1.1737588651211188
+    },
+    "mode_3": {
+      "n_attempted": 500,
+      "n_converged": 500,
+      "n_failed": 0,
+      "failure_rate": 0.0,
+      "rmse_m": 19.386516011427705,
+      "median_error_m": 16.721355192055306,
+      "p90_error_m": 28.617341091221462,
+      "p95_error_m": 32.115042618527504,
+      "rmse_bootstrap_95_ci_m": [
+        18.629824143928175,
+        20.171548794341422
+      ],
+      "crlb_rmse_m": 19.10481716793648,
+      "rmse_over_crlb": 1.014744911768326
+    }
+  },
+  "mode2_boundary": {
+    "n_attempted": 300,
+    "n_failed": 0,
+    "boundary_hit_rate": {
+      "p0": 0.71,
+      "beta": 0.01,
+      "position": 0.016666666666666666
+    },
+    "crlb_policy": "ordinary augmented CRLB and active-bound analyses are reported separately"
+  },
+  "range_common_vs_link_nlos": {
+    "common_0m": {
+      "mode3_ls_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 18.95996353762966,
+        "median_error_m": 15.04013280854306,
+        "p90_error_m": 28.282237364608754,
+        "p95_error_m": 31.82506482860388
+      },
+      "mode3_huber_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 19.234001405418184,
+        "median_error_m": 15.266173053409478,
+        "p90_error_m": 28.665089151426066,
+        "p95_error_m": 32.67997968359322
+      },
+      "mode4_ls_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 19.754041642670675,
+        "median_error_m": 15.953543256843375,
+        "p90_error_m": 30.0886508784683,
+        "p95_error_m": 33.2204925327518,
+        "boundary_hit_rate": 0.49,
+        "mean_b_hat_m": 4.486573915571948
+      },
+      "mode4_huber_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 20.00056246516602,
+        "median_error_m": 16.078455000230143,
+        "p90_error_m": 30.467086871019685,
+        "p95_error_m": 34.97485513060593,
+        "boundary_hit_rate": 0.47333333333333333,
+        "mean_b_hat_m": 4.545073686470153
+      },
+      "paired_mean_error_vs_mode3_ls": {
+        "mode3_ls_b0": {
+          "mean_difference_m": 0.0,
+          "bootstrap_95_ci_m": [
+            0.0,
+            0.0
+          ],
+          "paired_trials": 300
+        },
+        "mode3_huber_b0": {
+          "mean_difference_m": 0.21832169998521142,
+          "bootstrap_95_ci_m": [
+            -0.02808434268476089,
+            0.4585641253973988
+          ],
+          "paired_trials": 300
+        },
+        "mode4_ls_common_b": {
+          "mean_difference_m": 0.8401107698312289,
+          "bootstrap_95_ci_m": [
+            0.40690055633821276,
+            1.295360665970108
+          ],
+          "paired_trials": 300
+        },
+        "mode4_huber_common_b": {
+          "mean_difference_m": 1.0046532555146341,
+          "bootstrap_95_ci_m": [
+            0.4989247136011012,
+            1.5058103475189406
+          ],
+          "paired_trials": 300
+        }
+      },
+      "mode4_bound_analysis": {
+        "ordinary_free_augmented_crlb_m": 20.871485662614564,
+        "active_b_crlb_m": 19.10481716793648,
+        "observed_boundary_hit_rate": 0.49,
+        "descriptive_mixture_bound_m": 20.025302123562266,
+        "warning": "descriptive regime mixture, not a universal constrained CRLB"
+      }
+    },
+    "common_40m": {
+      "mode3_ls_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 36.79683234272775,
+        "median_error_m": 34.354086622725234,
+        "p90_error_m": 51.90315962062412,
+        "p95_error_m": 56.777205645469174
+      },
+      "mode3_huber_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 43.38853128808679,
+        "median_error_m": 40.73260292443652,
+        "p90_error_m": 60.65776068344564,
+        "p95_error_m": 65.8126664700409
+      },
+      "mode4_ls_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 20.95370036977628,
+        "median_error_m": 17.016304296662135,
+        "p90_error_m": 31.550331269069964,
+        "p95_error_m": 34.826605553233556,
+        "boundary_hit_rate": 0.0,
+        "mean_b_hat_m": 40.53015188679546
+      },
+      "mode4_huber_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 21.23995904955501,
+        "median_error_m": 17.143572877599638,
+        "p90_error_m": 32.23728162425467,
+        "p95_error_m": 35.36791489220697,
+        "boundary_hit_rate": 0.0,
+        "mean_b_hat_m": 40.555846105215
+      },
+      "paired_mean_error_vs_mode3_ls": {
+        "mode3_ls_b0": {
+          "mean_difference_m": 0.0,
+          "bootstrap_95_ci_m": [
+            0.0,
+            0.0
+          ],
+          "paired_trials": 300
+        },
+        "mode3_huber_b0": {
+          "mean_difference_m": 6.6366550056442595,
+          "bootstrap_95_ci_m": [
+            5.829585879516258,
+            7.438370734069573
+          ],
+          "paired_trials": 300
+        },
+        "mode4_ls_common_b": {
+          "mean_difference_m": -15.80680764740316,
+          "bootstrap_95_ci_m": [
+            -17.33120891196011,
+            -14.271302466629633
+          ],
+          "paired_trials": 300
+        },
+        "mode4_huber_common_b": {
+          "mean_difference_m": -15.582645722202274,
+          "bootstrap_95_ci_m": [
+            -17.1435094441627,
+            -14.014863774637197
+          ],
+          "paired_trials": 300
+        }
+      },
+      "mode4_bound_analysis": {
+        "ordinary_free_augmented_crlb_m": 20.871485662614564,
+        "active_b_crlb_m": 19.10481716793648,
+        "observed_boundary_hit_rate": 0.0,
+        "descriptive_mixture_bound_m": 20.871485662614564,
+        "warning": "descriptive regime mixture, not a universal constrained CRLB"
+      }
+    },
+    "link_specific": {
+      "mode3_ls_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 54.563703307156544,
+        "median_error_m": 38.157343430816674,
+        "p90_error_m": 86.8544124213197,
+        "p95_error_m": 103.46473445963093
+      },
+      "mode3_huber_b0": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 32.65665087882181,
+        "median_error_m": 23.12761450256108,
+        "p90_error_m": 49.94338481730006,
+        "p95_error_m": 57.624964049201594
+      },
+      "mode4_ls_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 51.83960652108074,
+        "median_error_m": 37.860785868660486,
+        "p90_error_m": 80.28130544115103,
+        "p95_error_m": 97.19573675651735,
+        "boundary_hit_rate": 0.11333333333333333,
+        "mean_b_hat_m": 28.340846669299737
+      },
+      "mode4_huber_common_b": {
+        "n_attempted": 300,
+        "n_converged": 300,
+        "n_failed": 0,
+        "failure_rate": 0.0,
+        "rmse_m": 39.09036245070065,
+        "median_error_m": 25.60485030164518,
+        "p90_error_m": 58.61056784017888,
+        "p95_error_m": 77.3521066938447,
+        "boundary_hit_rate": 0.17666666666666667,
+        "mean_b_hat_m": 19.906661180180073
+      },
+      "paired_mean_error_vs_mode3_ls": {
+        "mode3_ls_b0": {
+          "mean_difference_m": 0.0,
+          "bootstrap_95_ci_m": [
+            0.0,
+            0.0
+          ],
+          "paired_trials": 300
+        },
+        "mode3_huber_b0": {
+          "mean_difference_m": -17.87712587717001,
+          "bootstrap_95_ci_m": [
+            -20.543031429239523,
+            -15.39096586555552
+          ],
+          "paired_trials": 300
+        },
+        "mode4_ls_common_b": {
+          "mean_difference_m": -2.3721774333862373,
+          "bootstrap_95_ci_m": [
+            -4.499128361709244,
+            -0.2098261227819985
+          ],
+          "paired_trials": 300
+        },
+        "mode4_huber_common_b": {
+          "mean_difference_m": -13.548006279692736,
+          "bootstrap_95_ci_m": [
+            -16.833096210916146,
+            -10.54275524304737
+          ],
+          "paired_trials": 300
+        }
+      },
+      "crlb_status": "not reported: common-bias likelihood is misspecified under anchor-specific NLOS"
+    }
+  }
+}

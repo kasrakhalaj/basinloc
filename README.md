@@ -7,8 +7,11 @@ benchmark; and the search for good starting points is a **clustering-based multi
 a simplified form of *Multi-Level Single Linkage* (MLSL), after
 **Rinnooy Kan & Timmer (1987), "Stochastic Global Optimization Methods, Parts I & II"**.
 
-The pipeline is the MLSL two-stage split: cheaply screen many candidates, then spend the
-expensive local solves only on the survivors' *basins of attraction*.
+The clustering pipeline is retained as a legacy global-start heuristic and visualization,
+not claimed as the paper's primary contribution. Global-start studies compare it at equal
+budget against top-3 profiled cost, a known-good/Hu-assisted start, random starts, reduction,
+and differential evolution. The main research axis is now matched common bias versus
+link-specific NLOS, with boundary-aware inference.
 
 ```
 50 LHS candidates  ->  raw-objective prescreen to 30  ->  K-means into k basins
@@ -66,6 +69,16 @@ The advanced observation layer in `src/advanced_rssi.py` supports a two-componen
 Gaussian likelihood, Gaussian MAP priors for uncertain `P0,beta`, per-anchor offsets,
 heteroscedastic noise, dense correlation, and left-censored missing links. These
 effects are kept separate from the compact exact-Hessian core solver.
+
+### Primary fixed-geometry Monte Carlo
+
+```powershell
+python experiments/fixed_geometry_monte_carlo.py
+```
+
+This runs 500 clean Mode 1/3 realizations against CRLB, reports Mode 2/4 boundary
+regimes separately, and compares common-bias and link-specific NLOS models with paired
+bootstrap effects. See `docs/FIXED_GEOMETRY_RESULTS.md` and the committed `artifacts/`.
 
 ### Tests
 
