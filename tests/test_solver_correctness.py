@@ -34,6 +34,7 @@ from src.propagation import (
     RssiParams,
     rssi_mean,
     simulate_range_measurements,
+    simulate_range_measurements_link_biases,
     simulate_rssi_measurements,
 )
 from src.solver import (
@@ -41,6 +42,7 @@ from src.solver import (
     SolverConfig,
     default_x0,
     gradient,
+    hessian,
     objective,
     solve_localization,
 )
@@ -206,6 +208,71 @@ def test_analytic_gradient_matches_finite_differences(mode):
     assert analytic == pytest.approx(numeric, rel=1e-5, abs=1e-8)
 
 
+@pytest.mark.parametrize("mode", [1, 2, 3, 4], ids=RSSI_MODE_IDS.get)
+def test_exact_hessian_matches_gradient_finite_differences(mode):
+    """The curvature handed to IPOPT must differentiate the tested gradient."""
+    rng = np.random.default_rng(29)
+    z = _simulate(mode, rng)
+    cfg = SolverConfig(mode=mode)
+    sigma = MEAS_CFG.rssi.sigma_db if cfg.uses_rssi else MEAS_CFG.range_.sigma_d_m
+    theta = default_x0(cfg, ANCHORS)
+    theta[0:2] = P_TRUE + np.array([310.0, -220.0])
+
+    analytic = hessian(theta, z, ANCHORS, cfg, sigma)
+    numeric = np.empty_like(analytic)
+    for j in range(len(theta)):
+        step = 1e-4 * max(1.0, abs(theta[j]))
+        up, dn = theta.copy(), theta.copy()
+        up[j] += step
+        dn[j] -= step
+        numeric[:, j] = (
+            gradient(up, z, ANCHORS, cfg, sigma)
+            - gradient(dn, z, ANCHORS, cfg, sigma)
+        ) / (2.0 * step)
+
+    assert analytic == pytest.approx(numeric, rel=2e-5, abs=1e-7)
+    assert analytic == pytest.approx(analytic.T, abs=1e-12)
+
+
+def test_huber_gradient_and_hessian_match_finite_differences_away_from_kink():
+    """Robust curvature must remain consistent when one link is a clear outlier."""
+    cfg = SolverConfig(mode=3, loss="huber", huber_delta_sigma=1.5)
+    z = simulate_range_measurements(P_TRUE, ANCHORS, RANGE_PARAMS, np.random.default_rng(44))
+    z[0] += 300.0
+    theta = P_TRUE + np.array([120.0, -80.0])
+    sigma = MEAS_CFG.range_.sigma_d_m
+    analytic_grad = gradient(theta, z, ANCHORS, cfg, sigma)
+    numeric_grad = np.empty(2)
+    numeric_hess = np.empty((2, 2))
+    step = 1e-3
+    for j in range(2):
+        e = np.eye(2)[j] * step
+        numeric_grad[j] = (
+            objective(theta + e, z, ANCHORS, cfg, sigma)
+            - objective(theta - e, z, ANCHORS, cfg, sigma)
+        ) / (2 * step)
+        numeric_hess[:, j] = (
+            gradient(theta + e, z, ANCHORS, cfg, sigma)
+            - gradient(theta - e, z, ANCHORS, cfg, sigma)
+        ) / (2 * step)
+    assert analytic_grad == pytest.approx(numeric_grad, rel=1e-5, abs=1e-7)
+    assert hessian(theta, z, ANCHORS, cfg, sigma) == pytest.approx(
+        numeric_hess, rel=1e-5, abs=1e-7
+    )
+
+
+def test_link_specific_nlos_simulator_adds_each_bias_without_noise():
+    biases = np.arange(len(ANCHORS), dtype=float) * 10.0
+    # Reproduce and subtract the known RNG noise to isolate the deterministic mean.
+    seed = 501
+    z = simulate_range_measurements_link_biases(
+        P_TRUE, ANCHORS, 30.0, biases, np.random.default_rng(seed)
+    )
+    noise = np.random.default_rng(seed).normal(0.0, 30.0, len(ANCHORS))
+    expected = np.linalg.norm(ANCHORS - P_TRUE, axis=1) + biases + noise
+    assert z == pytest.approx(expected)
+
+
 # -- Noise behaviour --------------------------------------------------------------
 
 @pytest.mark.parametrize("mode", [1, 3], ids=RSSI_MODE_IDS.get)
@@ -249,6 +316,24 @@ def test_unconstrained_modes_have_infinite_bounds():
     for mode in (1, 3):
         lo, hi = SolverConfig(mode=mode).bounds()
         assert np.all(np.isneginf(lo)) and np.all(np.isposinf(hi))
+
+
+def test_position_bounds_are_independent_of_nuisance_estimation():
+    """Factorial experiments can isolate map bounds from nuisance estimation."""
+    fixed_bounded = SolverConfig(mode=1, position_bounded=True)
+    joint_unbounded_position = SolverConfig(mode=2, position_bounded=False)
+    lo_fixed, hi_fixed = fixed_bounded.bounds()
+    lo_joint, hi_joint = joint_unbounded_position.bounds()
+    assert np.all(np.isfinite(lo_fixed[:2])) and np.all(np.isfinite(hi_fixed[:2]))
+    assert np.all(np.isinf(lo_joint[:2])) and np.all(np.isinf(hi_joint[:2]))
+    assert np.all(np.isfinite(lo_joint[2:])) and np.all(np.isfinite(hi_joint[2:]))
+
+
+def test_nuisance_bounds_can_be_ablated_independently():
+    cfg = SolverConfig(mode=4, position_bounded=True, nuisance_bounded=False)
+    lo, hi = cfg.bounds()
+    assert np.all(np.isfinite(lo[:2])) and np.all(np.isfinite(hi[:2]))
+    assert np.isneginf(lo[2]) and np.isposinf(hi[2])
 
 
 def test_bias_lower_bound_is_zero_by_physics():

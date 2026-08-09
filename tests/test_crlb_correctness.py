@@ -109,7 +109,9 @@ def test_augmented_rssi_crlb_ge_position_only():
     pos = rssi_crlb(P_TRUE, WELL_SPREAD_ANCHORS, SIGMA_DB, BETA, joint_p0_beta=False)
     aug = rssi_crlb(P_TRUE, WELL_SPREAD_ANCHORS, SIGMA_DB, BETA, joint_p0_beta=True)
 
-    assert np.all(aug.position_cov >= pos.position_cov - 1e-9)
+    # Covariance ordering is Loewner/PSD ordering, not elementwise ordering:
+    # off-diagonal covariances may become more negative while uncertainty increases.
+    assert np.linalg.eigvalsh(aug.position_cov - pos.position_cov).min() >= -1e-9
     assert aug.rmse_bound_m > pos.rmse_bound_m
 
 
@@ -118,7 +120,7 @@ def test_augmented_range_crlb_ge_position_only():
     pos = range_crlb(P_TRUE, WELL_SPREAD_ANCHORS, SIGMA_D_M, joint_bias=False)
     aug = range_crlb(P_TRUE, WELL_SPREAD_ANCHORS, SIGMA_D_M, joint_bias=True)
 
-    assert np.all(aug.position_cov >= pos.position_cov - 1e-9)
+    assert np.linalg.eigvalsh(aug.position_cov - pos.position_cov).min() >= -1e-9
     assert aug.rmse_bound_m > pos.rmse_bound_m
 
 

@@ -1,29 +1,4 @@
-"""Clustering of surviving candidates into basins, plus centroid refinement.
-
-The expensive half of the MLSL-style pipeline (Rinnooy Kan & Timmer 1987). Having
-cheaply screened 50 candidates down to 30 (:mod:`src.candidates`), this module groups
-the survivors into a handful of clusters and runs IPOPT **once per cluster** instead
-of once per survivor - the entire point of the clustering step.
-
-Where this is a deliberate simplification
------------------------------------------
-Formal MLSL decides whether a sample point needs its own local search using a
-probabilistic *critical distance* rule (the "reduction rule"): a point is skipped if
-another sample with a lower function value lies within a radius that shrinks as
-sampling proceeds, derived from the measure of the domain and the number of samples
-drawn so far. This project substitutes **K-means on raw Euclidean (x, y) distance**,
-which is simpler, well understood, and adequate at this scale - but it is a *proxy*,
-and the two are not the same thing.
-
-The gap is real and worth naming: spatial proximity does not imply shared basin of
-attraction. A ridge in the objective can separate two points that sit a few hundred
-metres apart into different local minima, and Euclidean K-means cannot see that ridge.
-:func:`check_basin_consistency` exists precisely to surface where the proxy breaks
-down - it re-solves from non-centroid cluster members and checks whether they land
-where the centroid landed. It is a *diagnostic*, never a gate: an inconsistent cluster
-is reported, not suppressed, because it is exactly the kind of evidence the report
-should discuss.
-"""
+"""Legacy K-means start grouping and basin-consistency diagnostics."""
 
 from __future__ import annotations
 
@@ -31,15 +6,6 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
-from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score
-
-# sklearn 1.9.0 removed the SKLEARN_ALLOW_MKL_VCOMP env var.  KMeans._check_mkl_vcomp
-# probes threadpoolctl to detect an MKL+vcomp conflict, but in this conda env the probe
-# itself crashes with 0xc06d007f (MKL DLL not fully resolvable after the numpy reinstall).
-# The probe only guards against a minor memory leak — it is not correctness-relevant — so
-# we neutralise it here once, centrally, for every entry point that imports this module.
-KMeans._check_mkl_vcomp = lambda self, X, n_samples: None
 
 from .propagation import MeasurementConfig
 from .solver import SolveResult, SolverConfig, solve_localization
@@ -62,30 +28,57 @@ DEFAULT_N_PROBES = 2
 KSelection = int | Literal["auto"]
 
 
+def _silhouette(points: np.ndarray, labels: np.ndarray, k: int) -> float:
+    distances = np.linalg.norm(points[:, None] - points[None, :], axis=2)
+    scores = np.zeros(len(points))
+    for i, label in enumerate(labels):
+        own = labels == label
+        if own.sum() == 1:
+            continue
+        a = distances[i, own].sum() / (own.sum() - 1)
+        b = min(distances[i, labels == c].mean() for c in range(k) if c != label)
+        scores[i] = (b - a) / max(a, b) if max(a, b) else 0.0
+    return float(scores.mean())
+
+
+def _kmeans(
+    points: np.ndarray, k: int, seed: int | None, n_init: int = 10
+) -> tuple[np.ndarray, np.ndarray]:
+    """NumPy K-means with k-means++ initialization."""
+    rng = np.random.default_rng(seed)
+    best: tuple[float, np.ndarray, np.ndarray] | None = None
+    for _ in range(n_init):
+        centers = [points[rng.integers(len(points))]]
+        while len(centers) < k:
+            d2 = np.min(
+                np.sum((points[:, None] - np.asarray(centers)[None, :]) ** 2, axis=2),
+                axis=1,
+            )
+            total = d2.sum()
+            index = rng.choice(len(points), p=d2 / total) if total else rng.integers(len(points))
+            centers.append(points[index])
+        centers = np.asarray(centers, dtype=float)
+        for _ in range(100):
+            labels = np.argmin(
+                np.sum((points[:, None] - centers[None, :]) ** 2, axis=2), axis=1
+            )
+            updated = np.array([
+                points[labels == c].mean(axis=0) if np.any(labels == c) else centers[c]
+                for c in range(k)
+            ])
+            if np.allclose(updated, centers, rtol=0.0, atol=1e-9):
+                break
+            centers = updated
+        inertia = float(np.sum((points - centers[labels]) ** 2))
+        if best is None or inertia < best[0]:
+            best = inertia, labels.copy(), centers.copy()
+    assert best is not None
+    return best[1], best[2]
+
+
 @dataclass(frozen=True)
 class BasinCheck:
-    """Per-cluster basin-of-attraction diagnostic.
-
-    Attributes
-    ----------
-    cluster_id:
-        Index of the cluster this describes.
-    consistent:
-        True when every probed member converged to the same optimum as the centroid,
-        within :data:`DEFAULT_SAME_OPTIMUM_TOL_M`. False means the spatial K-means
-        proxy broke down for this cluster - the members are neighbours in ``(x, y)``
-        but do not share a basin.
-    n_probes:
-        How many non-centroid members were probed (0 for singleton clusters, where
-        the check is vacuous).
-    max_deviation_m:
-        Largest distance between a probe's solution and the centroid's solution.
-    probe_positions:
-        The member positions used as probe starting points.
-    skipped_reason:
-        Non-empty when the check did not run at all (the caller disabled it). Keeps
-        "verified vacuously" distinct from "never verified"; see :attr:`status`.
-    """
+    """Agreement between a centroid solve and member-start probe solves."""
 
     cluster_id: int
     consistent: bool
@@ -111,22 +104,7 @@ class BasinCheck:
 
 @dataclass(frozen=True)
 class ClusterResult:
-    """Outcome of clustering the surviving candidates.
-
-    Attributes
-    ----------
-    labels:
-        Cluster assignment per survivor, shape ``(n_survivors,)``.
-    centroids:
-        Cluster centroids (mean of members), shape ``(k, 2)``, ENU metres.
-    k:
-        Number of clusters actually used.
-    silhouette:
-        Silhouette score of the chosen partition, or ``None`` when not computed
-        (k selection was explicit, or too few points to score).
-    silhouette_by_k:
-        Scores considered during ``k="auto"`` selection, for reporting.
-    """
+    """Labels, centroids, and silhouette diagnostics for one partition."""
 
     labels: np.ndarray
     centroids: np.ndarray
@@ -148,30 +126,7 @@ def cluster_candidates(
     k: KSelection = DEFAULT_K,
     seed: int | None = None,
 ) -> ClusterResult:
-    """K-means the surviving candidates and extract cluster centroids.
-
-    Parameters
-    ----------
-    points:
-        Surviving candidate positions, shape ``(n, 2)``.
-    k:
-        Number of clusters, or ``"auto"`` to choose between
-        :data:`AUTO_K_RANGE` by silhouette score. Silhouette measures how much closer
-        each point is to its own cluster than to the next-nearest one, so the higher
-        score is the partition with better-separated groups - a reasonable stand-in
-        for "how many distinct basins do the survivors actually suggest".
-    seed:
-        Seed for K-means initialization, for reproducibility.
-
-    Returns
-    -------
-    :class:`ClusterResult` with labels, centroids and any silhouette scores.
-
-    Notes
-    -----
-    ``k`` is clamped to the number of available points: asking for 4 clusters from 3
-    survivors is not meaningful, and sklearn would raise.
-    """
+    """K-means candidates; ``k='auto'`` selects 3 or 4 by silhouette."""
     points = np.atleast_2d(np.asarray(points, dtype=float))
     if points.shape[1] != 2:
         raise ValueError(f"points must have shape (n, 2), got {points.shape}")
@@ -179,8 +134,8 @@ def cluster_candidates(
     if n == 0:
         raise ValueError("cannot cluster an empty candidate set")
 
-    def _fit(k_val: int) -> KMeans:
-        return KMeans(n_clusters=k_val, n_init=10, random_state=seed).fit(points)
+    def _fit(k_val: int) -> tuple[np.ndarray, np.ndarray]:
+        return _kmeans(points, k_val, seed)
 
     silhouette_by_k: dict[int, float] = {}
 
@@ -189,37 +144,26 @@ def cluster_candidates(
         viable = [kv for kv in AUTO_K_RANGE if 2 <= kv < n]
         if not viable:
             k_final = max(1, min(min(AUTO_K_RANGE), n))
-            model = _fit(k_final)
+            labels, centroids = _fit(k_final)
             score = None
         else:
             for kv in viable:
-                model_kv = _fit(kv)
-                silhouette_by_k[kv] = float(silhouette_score(points, model_kv.labels_))
+                labels_kv, _ = _fit(kv)
+                silhouette_by_k[kv] = _silhouette(points, labels_kv, kv)
             k_final = max(silhouette_by_k, key=silhouette_by_k.__getitem__)
-            model = _fit(k_final)
+            labels, centroids = _fit(k_final)
             score = silhouette_by_k[k_final]
     else:
         k_final = max(1, min(int(k), n))
-        model = _fit(k_final)
+        labels, centroids = _fit(k_final)
         score = (
-            float(silhouette_score(points, model.labels_))
+            _silhouette(points, labels, k_final)
             if 2 <= k_final < n
             else None
         )
 
-    # Recompute centroids as the plain mean of members. sklearn's cluster_centers_
-    # are already the means for standard K-means, but computing them explicitly keeps
-    # the "centroid = mean of cluster" definition visible and independent of sklearn.
-    labels = model.labels_.astype(int)
-    centroids = np.array(
-        [
-            points[labels == c].mean(axis=0) if np.any(labels == c) else model.cluster_centers_[c]
-            for c in range(k_final)
-        ]
-    )
-
     return ClusterResult(
-        labels=labels,
+        labels=labels.astype(int),
         centroids=centroids,
         k=k_final,
         silhouette=score,
@@ -238,36 +182,7 @@ def check_basin_consistency(
     n_probes: int = DEFAULT_N_PROBES,
     tol_m: float = DEFAULT_SAME_OPTIMUM_TOL_M,
 ) -> list[BasinCheck]:
-    """Test whether each cluster really is one basin of attraction.
-
-    For each cluster, pick up to ``n_probes`` non-centroid members, solve IPOPT from
-    each, and compare the converged positions against the centroid's converged
-    position. Agreement within ``tol_m`` is evidence the cluster is a single basin;
-    disagreement means K-means grouped points that the *cost landscape* separates.
-
-    This is the honest check on the Euclidean-clustering proxy described in the module
-    docstring. It is a diagnostic only - callers must not gate on it. Inconsistent
-    clusters are surfaced in the results table so the limitation is visible rather
-    than hidden.
-
-    Parameters
-    ----------
-    points:
-        Survivor positions, aligned with ``clusters.labels``.
-    clusters:
-        The partition to check.
-    centroid_solutions:
-        Converged solve from each centroid, indexed by cluster id. Reused rather than
-        recomputed, since the pipeline has already paid for these.
-    n_probes:
-        Non-centroid members to probe per cluster.
-    tol_m:
-        Distance below which two converged positions count as the same optimum.
-
-    Returns
-    -------
-    One :class:`BasinCheck` per cluster, in cluster-id order.
-    """
+    """Probe farthest cluster members and compare their optima with the centroid's."""
     points = np.atleast_2d(np.asarray(points, dtype=float))
     checks: list[BasinCheck] = []
 
@@ -325,18 +240,7 @@ def polish(
     cfg: SolverConfig,
     meas_cfg: MeasurementConfig,
 ) -> list[SolveResult]:
-    """Re-run IPOPT from each centroid, returning one converged solution per basin.
-
-    Centroid refinement is the committed design. The clustering step's job is to
-    cheaply *locate promising basins*; the precision still has to come from the local
-    solver, so the pipeline's final outputs are real converged solutions rather than
-    raw cluster means. A centroid is the average of screened sample points - there is
-    no reason for it to sit at a stationary point of the objective.
-
-    The pipeline exposes this as a toggle (``polish_centroids``) so the report can run
-    the "clustering alone vs. clustering + refinement" ablation, but ``True`` is the
-    default and the mode used for headline results.
-    """
+    """Run IPOPT once from each centroid."""
     centroids = np.atleast_2d(np.asarray(centroids, dtype=float))
     return [
         solve_localization(z, anchors, cfg, meas_cfg, x0=c) for c in centroids

@@ -1,37 +1,8 @@
-"""Command-line demonstration of the full basinloc pipeline.
-
-Runs one complete scenario end to end and prints the four-mode comparison table:
-
-    python example.py
-    python example.py --seed 42 --anchors 12 --b-true 40 --k auto
-
-No Streamlit required. Everything printed here is also available in the app.
-
-What the run does
------------------
-1. Generates ``n`` macro-cell anchors and an unknown target inside the configured box.
-2. Simulates both RSSI and range measurements of that target.
-3. For each of the four solver modes, runs the MLSL-style multistart pipeline:
-   50 Latin-Hypercube candidates -> cheap objective prescreen to 30 -> K-means into
-   k basins -> IPOPT polish from each centroid.
-4. Prints per-mode accuracy against ground truth and against the CRLB.
-
-Reading the output
-------------------
-The RSSI and range modes are not comparable on accuracy, and they are not meant to
-be: at macro-cell scale the log-distance model carries far less positional
-information than direct ranging (see the README). Compare mode 1 against 2, and mode 3
-against 4 - those are the constrained-vs-unconstrained contrasts this project is
-about. Mode 3 vs mode 4 under a non-zero ``--b-true`` is the headline result.
-"""
+"""CLI demonstration of the legacy four-mode pipeline."""
 
 from __future__ import annotations
 
 import argparse
-import os
-
-# Reduce MKL/OpenMP thread conflicts in the conda env.
-os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import numpy as np
 
@@ -186,14 +157,15 @@ def main() -> None:
     by_mode = {r.cfg.mode: r for r in results}
     if args.b_true > 0.0:
         e3, e4 = by_mode[3].best_error_m, by_mode[4].best_error_m
-        verdict = "corrects" if e4 < e3 else "does not correct"
+        verdict = "lower" if e4 < e3 else "higher"
         # The unpolished ablation arm has no estimated parameters to report - its
         # "solutions" are raw cluster centroids, not solves.
         b_hat = by_mode[4].best_solution.params.get("b")
         b_note = f" (b_hat={b_hat:.1f} m)" if b_hat is not None else " (no polish: b not estimated)"
-        print(f"NLOS contrast: with b_true={args.b_true:.0f} m, mode 3 errs {e3:.1f} m and "
-              f"mode 4 errs {e4:.1f} m - joint bias estimation {verdict} the offset"
-              f"{b_note}.")
+        print(f"Single-draw NLOS illustration: with b_true={args.b_true:.0f} m, mode 3 "
+              f"errs {e3:.1f} m and mode 4 errs {e4:.1f} m ({verdict} in this draw)"
+              f"{b_note}. Use the paired Monte Carlo studies for an estimator claim; "
+              "one draw can fall above or below its ensemble RMSE.")
     else:
         print("NLOS contrast: b_true=0, so modes 3 and 4 should agree closely. "
               "Re-run with --b-true 40 to see mode 4 earn its extra parameter.")

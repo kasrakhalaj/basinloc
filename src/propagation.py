@@ -140,6 +140,40 @@ def simulate_rssi_measurements(
     return mean + rng.normal(0.0, params.sigma_db, size=len(anchors))
 
 
+def simulate_rssi_effects(
+    p: np.ndarray,
+    anchors: np.ndarray,
+    params: RssiParams,
+    rng: np.random.Generator | None = None,
+    anchor_offsets_db: np.ndarray | None = None,
+    sigma_by_anchor_db: np.ndarray | None = None,
+    correlation: float = 0.0,
+    nlos_probability: float = 0.0,
+    nlos_bias_db: float = -12.0,
+    nlos_sigma_db: float = 10.0,
+    detection_threshold_dbm: float | None = None,
+) -> np.ndarray:
+    """Simulate offsets, heteroscedastic/correlated noise, NLOS and censoring."""
+    p, anchors = np.asarray(p, float), np.atleast_2d(np.asarray(anchors, float))
+    n = len(anchors)
+    rng = np.random.default_rng() if rng is None else rng
+    offsets = np.zeros(n) if anchor_offsets_db is None else np.asarray(anchor_offsets_db, float)
+    sigma = np.full(n, params.sigma_db) if sigma_by_anchor_db is None else np.asarray(sigma_by_anchor_db, float)
+    if offsets.shape != (n,) or sigma.shape != (n,) or np.any(sigma <= 0):
+        raise ValueError("offset/sigma vectors must match anchors and sigma must be positive")
+    if not -1/(max(n-1, 1)) < correlation < 1 or not 0 <= nlos_probability <= 1:
+        raise ValueError("invalid equicorrelation or NLOS probability")
+    corr = np.full((n, n), correlation); np.fill_diagonal(corr, 1.0)
+    noise = rng.multivariate_normal(np.zeros(n), sigma[:, None] * corr * sigma[None, :])
+    mean = rssi_mean(np.linalg.norm(anchors-p, axis=1), params.p0_dbm, params.beta, params.d0_m)
+    nlos = rng.random(n) < nlos_probability
+    z = mean + offsets + noise
+    z[nlos] += rng.normal(nlos_bias_db, nlos_sigma_db, np.sum(nlos))
+    if detection_threshold_dbm is not None:
+        z[z < detection_threshold_dbm] = np.nan
+    return z
+
+
 def simulate_range_measurements(
     p: np.ndarray,
     anchors: np.ndarray,
@@ -158,6 +192,37 @@ def simulate_range_measurements(
 
     d = np.linalg.norm(anchors - p, axis=1)
     return d + params.b_true_m + rng.normal(0.0, params.sigma_d_m, size=len(anchors))
+
+
+def simulate_range_measurements_link_biases(
+    p: np.ndarray,
+    anchors: np.ndarray,
+    sigma_d_m: float,
+    link_biases_m: np.ndarray,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """Simulate realistic anchor-specific excess path lengths.
+
+    Unlike :func:`simulate_range_measurements`, which adds one common offset, this
+    function accepts one non-negative NLOS bias per anchor. It is the appropriate
+    contamination model for experiments where only a subset of links is obstructed.
+    The solver is deliberately not told these biases; the experiment measures model
+    misspecification and robust-estimator resistance.
+    """
+    p = np.asarray(p, dtype=float)
+    anchors = np.atleast_2d(np.asarray(anchors, dtype=float))
+    link_biases_m = np.asarray(link_biases_m, dtype=float).reshape(-1)
+    if sigma_d_m <= 0.0 or not np.isfinite(sigma_d_m):
+        raise ValueError(f"sigma_d_m must be positive and finite, got {sigma_d_m}")
+    if len(link_biases_m) != len(anchors):
+        raise ValueError(
+            f"link_biases_m has length {len(link_biases_m)}, expected {len(anchors)}"
+        )
+    if np.any(link_biases_m < 0.0) or not np.all(np.isfinite(link_biases_m)):
+        raise ValueError("link-specific NLOS biases must be finite and non-negative")
+    rng = np.random.default_rng() if rng is None else rng
+    d = np.linalg.norm(anchors - p, axis=1)
+    return d + link_biases_m + rng.normal(0.0, sigma_d_m, size=len(anchors))
 
 
 def simulate_measurements(

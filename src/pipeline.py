@@ -1,26 +1,4 @@
-"""The MLSL-style pipeline: candidates -> prescreen -> cluster -> polish.
-
-Wires the cheap half (:mod:`src.candidates`) and the expensive half
-(:mod:`src.clustering`) into one call. A single :class:`PipelineResult` carries
-everything the app and the report need, from the faint raw 50 points on the map down
-to the per-cluster basin flags.
-
-Stage structure (Rinnooy Kan & Timmer 1987):
-
-1. **Sample** 50 candidate starting points by Latin Hypercube Sampling over the box.
-2. **Screen** them with one raw-objective evaluation each and keep the 30 best.
-3. **Cluster** the survivors with K-means (k=3 by default) into candidate basins.
-4. **Verify** each cluster is really one basin (diagnostic only, see
-   :func:`src.clustering.check_basin_consistency`).
-5. **Polish** - run IPOPT once per centroid, so the final answers are converged
-   stationary points of the objective rather than raw cluster means.
-6. **Bound** - evaluate the CRLB at the true position, which is what the final error
-   is judged against.
-
-The pipeline deliberately knows nothing about the geometry or the measurements: it
-receives ``z``, ``anchors``, the mode config and the noise config, and returns a
-self-contained result bundle.
-"""
+"""Legacy candidate -> screen -> K-means -> IPOPT pipeline."""
 
 from __future__ import annotations
 
@@ -33,7 +11,6 @@ from .candidates import (
     DEFAULT_N_CANDIDATES,
     DEFAULT_N_SURVIVORS,
     CandidateSet,
-    evaluate_costs,
     generate_candidates,
     prescreen,
 )
@@ -49,6 +26,7 @@ from .clustering import (
 from .crlb import CrlbResult, range_crlb, rssi_crlb
 from .geometry import DEFAULT_GEO, GeoConfig
 from .metrics import MonteCarloEfficiency, monte_carlo_efficiency
+from .profiling import profile_nuisance_at_position
 from .propagation import MeasurementConfig
 from .solver import SolveResult, SolverConfig
 
@@ -65,69 +43,30 @@ def _as_unpolished(
     cfg: SolverConfig,
     meas_cfg: MeasurementConfig,
 ) -> list[SolveResult]:
-    """Wrap raw centroids as :class:`SolveResult` for the clustering-only ablation.
-
-    The ablation asks "how much does centroid refinement actually buy?", which is only
-    answerable if both arms are scored identically. Rather than returning a different
-    shape and forcing every caller to branch, the unpolished arm returns the same type
-    with ``converged=False`` and the centroid's *raw* objective, so the comparison
-    table, the error metrics and the map all work unchanged.
-    """
-    costs = evaluate_costs(centroids, z, anchors, cfg, meas_cfg)
+    """Represent raw centroids as non-converged results for the ablation."""
+    profiles = [
+        profile_nuisance_at_position(c, z, anchors, cfg, meas_cfg)
+        for c in centroids
+    ]
     return [
         SolveResult(
             position=np.asarray(c, dtype=float),
-            objective=float(cost),
+            objective=float(profile.objective),
             converged=False,
             status=UNPOLISHED_STATUS,
             status_msg="unpolished centroid (polish_centroids=False)",
-            params={},
+            params=profile.params,
             mode=cfg.mode,
             x0=np.asarray(c, dtype=float),
             n_iter=0,
         )
-        for c, cost in zip(centroids, costs)
+        for c, profile in zip(centroids, profiles)
     ]
 
 
 @dataclass(frozen=True)
 class PipelineResult:
-    """Everything produced by one pipeline run, for the map and the report.
-
-    Attributes
-    ----------
-    cfg:
-        The mode configuration this run used.
-    candidates:
-        All generated candidates, all raw costs, and the survivor indices.
-    clusters:
-        K-means partition of the survivors.
-    basin_checks:
-        One :class:`BasinCheck` per cluster. Vacuous when the check was skipped.
-    final_solutions:
-        The committed final estimates, one per cluster. With ``polished=True`` these
-        are genuine IPOPT solves started from the centroids. With ``polished=False``
-        (the clustering-only ablation) they are the raw centroids wrapped in the same
-        type, carrying status :data:`UNPOLISHED_STATUS` and their raw objective value,
-        so both arms of the ablation are scored by exactly the same code.
-    polished:
-        Whether centroid refinement ran. Read this before drawing conclusions from
-        ``final_solutions``.
-    crlb:
-        CRLB evaluated at ``p_true`` for this mode (augmented for constrained modes).
-    p_true:
-        Ground truth the run was scored against.
-    z:
-        The measurement vector the run consumed.
-    anchors:
-        The anchor layout.
-    notes:
-        Any caveats attached to this run (ablation flags, skipped diagnostics).
-    mc:
-        Ensemble efficiency benchmark over repeated noise draws, or ``None`` when the
-        run did not request one. This - not :attr:`best_error_m` - is the quantity the
-        CRLB bounds, so any efficiency claim should cite ``mc.efficiency``.
-    """
+    """Intermediate and final outputs from one pipeline run."""
 
     cfg: SolverConfig
     candidates: CandidateSet
@@ -195,46 +134,7 @@ def run_pipeline(
     run_basin_check: bool = True,
     mc_trials: int = 0,
 ) -> PipelineResult:
-    """Run the full multistart pipeline for one mode.
-
-    Parameters
-    ----------
-    z, anchors, cfg, meas_cfg:
-        As in :func:`src.candidates.prescreen`.
-    p_true:
-        Ground-truth position, used to score the result and to evaluate the CRLB.
-    n_candidates, n_survivors:
-        Sampling budget and prescreen keep-count.
-    k:
-        Cluster count for K-means, or ``"auto"`` (silhouette over
-        :data:`src.clustering.AUTO_K_RANGE`).
-    polish_centroids:
-        ``True`` (default): re-solve IPOPT from each centroid - the committed design,
-        and the source of all headline results. ``False``: skip refinement entirely
-        and report the raw cluster centroids, for the report's clustering-only
-        ablation. The ablation arm returns the same result type (see
-        :func:`_as_unpolished`) so both arms are scored by identical code.
-    seed:
-        Seed for the LHS draw and K-means, for reproducibility.
-    points:
-        Pre-generated candidates, bypassing LHS. Passed through to
-        :func:`src.candidates.prescreen`; used by tests and the app to compare all
-        four modes on the *same* candidate set.
-    run_basin_check:
-        ``False`` disables the per-cluster IPOPT probes. The check costs up to
-        ``2 * k`` extra solves, which is worth skipping in Monte Carlo loops. It is
-        also skipped automatically when ``polish_centroids=False``, since without a
-        converged centroid solution there is nothing to compare the probes against.
-    mc_trials:
-        When positive, additionally run :func:`src.metrics.monte_carlo_efficiency` with
-        this many noise redraws and attach it as :attr:`PipelineResult.mc`. Costs
-        ``mc_trials`` extra solves, hence off by default - but any *efficiency* claim
-        needs it, because the CRLB bounds an ensemble RMSE and not one draw's error.
-
-    Returns
-    -------
-    :class:`PipelineResult` with the full bundle.
-    """
+    """Run sampling, screening, clustering, polishing, diagnostics, and CRLB."""
     # Stage 1+2: generate and screen.
     cand = prescreen(
         z, anchors, cfg, meas_cfg,
@@ -304,13 +204,13 @@ def run_pipeline(
             p_true, anchors,
             sigma_db=meas_cfg.rssi.sigma_db,
             beta=cfg.beta_nominal,
-            joint_p0_beta=cfg.is_constrained,
+            joint_p0_beta=cfg.estimates_nuisance,
         )
     else:
         crlb = range_crlb(
             p_true, anchors,
             sigma_d_m=meas_cfg.range_.sigma_d_m,
-            joint_bias=cfg.is_constrained,
+            joint_bias=cfg.estimates_nuisance,
         )
 
     # Stage 7 (optional): the ensemble benchmark. Seeded off the run seed but offset,
@@ -356,42 +256,7 @@ def run_all_modes(
     beta_nominal: float | None = None,
     **pipeline_kwargs: Any,
 ) -> list[PipelineResult]:
-    """Run every mode against its own measurements on a *shared* candidate set.
-
-    The measurements differ per mode (RSSI for modes 1-2, range for modes 3-4), but
-    the candidate *positions* are drawn once and shared, so the four runs differ only
-    in mode, not in sampling luck. This is how the app and the CLI produce their
-    four-mode comparison tables.
-
-    Parameters
-    ----------
-    z_by_mode:
-        ``{mode: measurement_vector}`` - one entry per mode to run.
-    anchors, meas_cfg, p_true:
-        As in :func:`run_pipeline`.
-    geo:
-        Box for the LHS draw; defaults to ``DEFAULT_GEO``. Modes share it because they
-        share the candidate set.
-    modes:
-        Which modes to run. Defaults to ``tuple(sorted(z_by_mode))``.
-    points:
-        Pre-generated shared candidates; generated once if omitted.
-    p0_nominal_dbm, beta_nominal:
-        The propagation parameters the *solver* assumes: held fixed in mode 1, used as
-        the initial guess in mode 2, and used to evaluate the RSSI CRLB. Both default
-        to the corresponding **true** values in ``meas_cfg``, which is what makes mode 1
-        correctly specified and makes its position-only CRLB the right bound for it.
-
-        Passing a value that differs from ``meas_cfg`` deliberately misspecifies the
-        RSSI modes, which is a legitimate experiment - but it must be explicit. Before
-        these arguments existed the nominals silently fell back to the module defaults
-        (``beta=3``, ``P0=-30 dBm``) regardless of the channel actually simulated, so
-        any caller sweeping ``beta`` generated data at one exponent and solved at
-        another without saying so.
-    pipeline_kwargs:
-        Forwarded to :func:`run_pipeline` (``n_survivors``, ``k``,
-        ``polish_centroids``, ``run_basin_check``, ...).
-    """
+    """Run selected modes on one shared candidate set."""
     geo = geo or DEFAULT_GEO
     p0_nom = meas_cfg.rssi.p0_dbm if p0_nominal_dbm is None else p0_nominal_dbm
     beta_nom = meas_cfg.rssi.beta if beta_nominal is None else beta_nominal

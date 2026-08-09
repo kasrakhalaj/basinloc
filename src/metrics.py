@@ -1,27 +1,4 @@
-"""Accuracy metrics and the multi-mode comparison table.
-
-Everything here compares a *set* of solver outputs against ground truth and against
-the CRLB. Three questions are answered:
-
-1. **How accurate is the estimate?** RMSE and bias, the latter separated into a vector
-   (which direction the estimator leans) and its magnitude. Bias is the metric that
-   separates mode 3 from mode 4 under NLOS: mode 3's misspecified ``b = 0`` produces a
-   systematic offset that no amount of averaging removes.
-2. **How close to optimal is it?** The CRLB efficiency ratio, ``achieved / bound``.
-   Around 1 means the solver is extracting essentially all the information in the data.
-   Substantially above 1 means information is being left on the table. Substantially
-   *below* 1 is a red flag rather than good news - for an unbiased estimator it is
-   impossible, so it points to a biased estimator (mode 3 under NLOS), an unrealistically
-   informative starting point, or noise that is not what the FIM assumed.
-3. **Did the multistart find one optimum or several?**
-   :func:`count_distinct_solutions` collapses converged positions that agree within a
-   tolerance. This is the lightweight stand-in for the Boender et al. (1982) Bayesian
-   estimate of the number of local minima: that method estimates how many optima exist
-   *including ones not yet found*, from the observed counts. Counting distinct observed
-   solutions is strictly less than that - it never extrapolates - but it answers the
-   question the report actually asks, namely whether these four modes' landscapes are
-   multimodal at this geometry.
-"""
+"""Position error, Monte Carlo, CRLB, and distinct-solution summaries."""
 
 from __future__ import annotations
 
@@ -44,7 +21,7 @@ DEFAULT_DISTINCT_TOL_M = 1.0
 DEFAULT_MC_TRIALS = 100
 
 #: Default starting-point jitter for the ensemble benchmark, metres. Matches the
-#: efficiency experiment's convention (``JITTER_M`` in ``experiments/analysis.py``):
+#: paired estimator studies' local-start convention:
 #: the CRLB is a *local* bound, so starts are perturbed around the truth to isolate
 #: estimator efficiency from global-convergence failures.
 DEFAULT_MC_JITTER_M = 300.0
@@ -55,25 +32,7 @@ DEFAULT_MC_N_BOOT = 2000
 
 @dataclass(frozen=True)
 class ErrorMetrics:
-    """Accuracy of a set of estimates against a known truth.
-
-    Attributes
-    ----------
-    n:
-        Number of estimates summarized.
-    rmse_m:
-        Root-mean-square position error, metres. With one estimate this is just its
-        error magnitude.
-    mean_error_m:
-        Mean error magnitude, metres.
-    max_error_m:
-        Worst single error, metres.
-    bias_vector_m:
-        Mean *signed* error ``(dE, dN)``, metres. A large magnitude here with small
-        spread is the signature of model misspecification rather than noise.
-    bias_magnitude_m:
-        Norm of ``bias_vector_m``.
-    """
+    """RMSE, absolute errors, and signed bias against known truth."""
 
     n: int
     rmse_m: float
@@ -84,15 +43,7 @@ class ErrorMetrics:
 
 
 def error_metrics(positions: np.ndarray, p_true: np.ndarray) -> ErrorMetrics:
-    """Summarize position errors of ``positions`` against ``p_true``.
-
-    Parameters
-    ----------
-    positions:
-        Estimated positions, shape ``(n, 2)``. A single ``(2,)`` position is accepted.
-    p_true:
-        Ground-truth position, shape ``(2,)``.
-    """
+    """Summarize position errors against a 2D truth."""
     positions = np.atleast_2d(np.asarray(positions, dtype=float))
     if positions.shape[1] != 2:
         raise ValueError(f"positions must have shape (n, 2), got {positions.shape}")
@@ -136,30 +87,7 @@ def crlb_efficiency(achieved_rmse_m: float, crlb_rmse_bound_m: float) -> float:
 
 @dataclass(frozen=True)
 class MonteCarloEfficiency:
-    """Ensemble RMSE over repeated noise draws, and its ratio to the CRLB.
-
-    This is the quantity that the CRLB actually bounds. A single run's
-    ``best_error_m`` is one realization of a random variable whose *root-mean-square*
-    over the noise ensemble is what the bound constrains; comparing one draw against
-    it is a category error, and yields ratios below 1 roughly half the time even for a
-    perfectly correct estimator.
-
-    Attributes
-    ----------
-    rmse_m:
-        Root-mean-square position error over all successful trials.
-    rmse_ci_m:
-        Percentile bootstrap 95% interval for ``rmse_m``. Without it, a ratio of 0.95
-        and a ratio of 1.6 can be indistinguishable at this trial count.
-    efficiency:
-        ``rmse_m / crlb_rmse_bound_m``. Near 1 means the estimator attains the bound.
-    bias_magnitude_m:
-        Norm of the mean error vector - separates *bias* (model misspecification) from
-        *variance* (noise). An efficient-looking RMSE with large bias is not efficient,
-        it is a biased estimator that the unbiased CRLB does not bound at all.
-    n_trials, n_failed:
-        Trials attempted successfully, and trials whose solve did not converge.
-    """
+    """Ensemble RMSE, bootstrap interval, bias, and CRLB ratio."""
 
     rmse_m: float
     rmse_ci_m: tuple[float, float]
@@ -180,25 +108,7 @@ def monte_carlo_efficiency(
     crlb_rmse_bound_m: float | None = None,
     n_boot: int = DEFAULT_MC_N_BOOT,
 ) -> MonteCarloEfficiency:
-    """Estimate the ensemble RMSE of the local estimator and compare it to the CRLB.
-
-    Redraws the measurement noise ``n_trials`` times against a *fixed* geometry and
-    solves each draw, so the spread reflects noise only. Starting points are jittered
-    within ``jitter_m`` of the truth rather than drawn globally: the CRLB is a local
-    bound on an estimator that has found the right basin, so a global-search failure
-    would contaminate the efficiency figure with a different phenomenon. The global
-    search is what the multistart pipeline is measured on separately.
-
-    Non-converged trials are counted in ``n_failed`` and excluded from the RMSE rather
-    than folded in at whatever point IPOPT abandoned - including them would report a
-    number that is neither the estimator's RMSE nor a bound violation.
-
-    Parameters
-    ----------
-    crlb_rmse_bound_m:
-        The bound to compare against, normally ``PipelineResult.crlb.rmse_bound_m``.
-        When omitted, ``efficiency`` is ``nan`` and only the RMSE is reported.
-    """
+    """Estimate local-estimator RMSE over repeated noise draws at fixed geometry."""
     p_true = np.asarray(p_true, dtype=float)
     rng = np.random.default_rng(seed)
     errors: list[np.ndarray] = []
@@ -250,23 +160,7 @@ def count_distinct_solutions(
     tol_m: float = DEFAULT_DISTINCT_TOL_M,
     converged_only: bool = True,
 ) -> int:
-    """Count distinct local optima among solver outputs.
-
-    Greedy single-linkage on position: each result joins the first existing group
-    whose representative is within ``tol_m``, otherwise it starts a new group. At
-    these scales - a handful of results, well-separated optima - greedy grouping and a
-    full clustering agree, and greedy keeps the diagnostic trivially inspectable.
-
-    Parameters
-    ----------
-    results:
-        Solver outputs to examine.
-    tol_m:
-        Positions within this distance count as the same optimum.
-    converged_only:
-        Skip non-converged results. A solve that hit ``max_iter`` stopped somewhere
-        arbitrary, so counting it would inflate the apparent number of optima.
-    """
+    """Greedily count solution positions separated by more than ``tol_m``."""
     positions = [
         np.asarray(r.position, dtype=float)
         for r in results
@@ -284,48 +178,7 @@ def count_distinct_solutions(
 
 @dataclass(frozen=True)
 class ModeComparisonRow:
-    """One mode's row in the four-mode comparison table.
-
-    Attributes
-    ----------
-    mode, label:
-        Which solver mode this summarizes.
-    best_error_m:
-        Position error of the lowest-objective final solution - the answer the
-        pipeline would actually report.
-    best_objective:
-        That solution's objective value.
-    rmse_m:
-        RMSE across *all* of that mode's final solutions.
-    bias_magnitude_m:
-        Magnitude of the mean signed error.
-    crlb_rmse_bound_m:
-        The applicable CRLB (augmented for constrained modes).
-    crlb_ratio:
-        ``best_error_m / crlb_rmse_bound_m``.
-    n_distinct:
-        Distinct optima among the final solutions.
-    n_clusters:
-        Clusters the survivors were partitioned into.
-    all_basins_consistent:
-        True when every cluster's basin check passed. False flags that the Euclidean
-        K-means proxy broke down somewhere - reported, never suppressed. Read together
-        with ``basin_check_ran``: "no cluster failed" and "no cluster was tested" are
-        different claims and must not render identically.
-    basin_check_ran:
-        Whether the basin diagnostic actually executed for this run.
-    polished:
-        Whether centroid refinement ran. When False this row is the clustering-only
-        ablation arm, so ``n_converged`` is 0 by construction and the errors are those
-        of raw cluster centroids.
-    n_converged:
-        How many final solves reported convergence.
-    mc_rmse_m, mc_efficiency, mc_n_trials, mc_n_failed:
-        Ensemble benchmark of the *local estimator* (:class:`MonteCarloEfficiency`),
-        when the pipeline ran one. ``mc_rmse_m`` is what the CRLB actually bounds;
-        ``mc_efficiency = mc_rmse_m / crlb_rmse_bound_m`` is the honest efficiency
-        figure. ``mc_rmse_m`` is ``nan`` when the pipeline ran with ``mc_trials=0``.
-    """
+    """Flat record used by CLI and app comparison tables."""
 
     mode: int
     label: str

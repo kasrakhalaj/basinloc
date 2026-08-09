@@ -77,7 +77,8 @@ class CrlbResult:
     param_names:
         Names of the parameters in ``fim``'s ordering, position first.
     condition_number:
-        Condition number of ``fim``; large values flag weak geometry.
+        Condition number of a dimensionless, mixed-unit-normalized ``fim``; East and
+        North retain a shared scale so large values still flag geometric anisotropy.
     full_cov:
         Full inverse of ``fim``, so nuisance-parameter bounds are available too.
     """
@@ -134,7 +135,22 @@ def _invert_fim(
             "coincident with an anchor or non-finite inputs"
         )
 
-    cond = float(np.linalg.cond(fim))
+    # A raw augmented-FIM condition number is meaningless when coordinates use
+    # different units (metres, dBm and a dimensionless beta). East and North,
+    # however, share one physical unit, and their relative information is precisely
+    # the geometry anisotropy we must retain. Use one common position scale and an
+    # individual scale for each heterogeneous nuisance coordinate. This is invariant
+    # to metres-vs-kilometres and nuisance unit changes without normalizing away GDOP.
+    diag = np.diag(fim)
+    if np.any(diag <= 0.0):
+        raise SingularFIMError(
+            f"FIM over {param_names} has a non-positive information diagonal; "
+            "at least one parameter is not locally identifiable"
+        )
+    scale = np.sqrt(diag)
+    scale[0:2] = np.sqrt(np.mean(diag[0:2]))
+    fim_normalized = fim / np.outer(scale, scale)
+    cond = float(np.linalg.cond(fim_normalized))
     if not np.isfinite(cond) or cond > cond_limit:
         raise SingularFIMError(
             f"FIM over {param_names} is near-singular (condition number "
@@ -144,7 +160,10 @@ def _invert_fim(
             condition_number=cond,
         )
 
-    cov = np.linalg.inv(fim)
+    # Invert the normalized system and transform back. This is also substantially
+    # more stable than directly inverting a mixed-unit augmented RSSI FIM.
+    inv_scale = 1.0 / scale
+    cov = inv_scale[:, None] * np.linalg.inv(fim_normalized) * inv_scale[None, :]
 
     # A valid covariance has a non-negative diagonal. Failing here means the inverse
     # is dominated by round-off even though the condition number looked acceptable.
@@ -178,6 +197,119 @@ def _finalize(
         condition_number=cond,
         full_cov=full_cov,
     )
+
+
+def constrained_crlb(
+    fim: np.ndarray,
+    param_names: tuple[str, ...],
+    active: tuple[str, ...] = (),
+    cond_limit: float = DEFAULT_COND_LIMIT,
+) -> CrlbResult:
+    """Constrained CRLB with a set of box constraints held active.
+
+    When a nuisance parameter is estimated at a *bound* rather than in the interior,
+    the ordinary CRLB is the wrong reference. Gorman & Hero (1990) show the constrained
+    bound coincides with the unconstrained one only at **regular** points, meaning
+    points where no constraint is active. Stoica & Ng (1998) give the form implemented
+    here::
+
+        CCRB = U (U^T F U)^-1 U^T,     U spanning null(dg/dtheta), U^T U = I
+
+    For a box constraint the active constraint is simply ``theta_j = c``, whose gradient
+    is the unit vector ``e_j``. Its null space is every coordinate *except* ``j``, so
+    ``U`` is the identity with column ``j`` deleted and the whole expression collapses
+    to something with a clean reading:
+
+        **delete the pinned rows and columns from the FIM, invert what remains, and
+        embed the result back with zeros in the pinned positions.**
+
+    The interpretation matters more than the algebra. Pinning a parameter at a bound is
+    informationally identical to *knowing* it. So for mode 4 with ``b`` active at 0 this
+    returns exactly the position-only bound, not the augmented one - the constraint has
+    handed back precisely the information that augmentation spent.
+
+    That is the resolution of an apparent paradox in this project's sweep: mode 4's
+    measured RMSE sits *below* its augmented bound whenever ``b`` pins, which looks like
+    a violated bound and is not one. The augmented bound was simply the wrong reference
+    for those trials.
+
+    Two cautions, both real:
+
+    - The estimator is biased at an active bound (the constraint truncates it on one
+      side), and this bound - like the ordinary CRLB - is a statement about unbiased
+      estimators. Somekh-Baruch et al. (2018) go further: over a compact constrained set
+      *no* unbiased estimator exists at all. Treat the result as a **local benchmark,
+      not a guaranteed floor**, and see docs/LITERATURE.md for the Lehmann-unbiased
+      alternative.
+    - Real runs mix pinned and interior trials, so neither this bound nor the augmented
+      one describes the ensemble on its own; the honest reference is a mixture weighted
+      by the pinning rate (see :func:`mixture_bound`).
+
+    Parameters
+    ----------
+    fim:
+        The full FIM over ``param_names``, position first.
+    active:
+        Names of parameters pinned at a bound. Empty reproduces the ordinary bound
+        exactly, which :func:`tests` assert.
+    """
+    fim = np.atleast_2d(np.asarray(fim, dtype=float))
+    unknown = [a for a in active if a not in param_names]
+    if unknown:
+        raise ValueError(f"active names {unknown} are not in {param_names}")
+    if any(a in ("x", "y") for a in active):
+        raise ValueError(
+            "position coordinates cannot be treated as active box constraints here; "
+            "the position sub-block is what the bound reports on"
+        )
+
+    if not active:
+        return _finalize(fim, param_names, cond_limit)
+
+    keep = [i for i, n in enumerate(param_names) if n not in active]
+    kept_names = tuple(param_names[i] for i in keep)
+    idx = np.ix_(keep, keep)
+
+    # U^T F U is exactly the FIM restricted to the free coordinates.
+    reduced_cov, cond = _invert_fim(fim[idx], kept_names, cond_limit)
+
+    # Embed back: pinned coordinates carry zero variance, since they are held fixed.
+    full_cov = np.zeros_like(fim)
+    full_cov[idx] = reduced_cov
+
+    position_cov = full_cov[0:2, 0:2]
+    return CrlbResult(
+        position_cov=position_cov,
+        rmse_bound_m=float(np.sqrt(np.trace(position_cov))),
+        fim=fim,
+        param_names=param_names,
+        condition_number=cond,
+        full_cov=full_cov,
+    )
+
+
+def mixture_bound(bound_free_m: float, bound_pinned_m: float, pinned_frac: float) -> float:
+    """RMS-combine the interior and active-constraint bounds by pinning rate.
+
+    Self & Liang (1987) show that when the true parameter lies on a boundary the MLE's
+    limiting law is the projection of a Gaussian onto the feasible set: an atom of
+    probability mass *at* the boundary plus a truncated continuous part. An ensemble of
+    trials therefore samples two different regimes, and neither single bound describes
+    it. Combining them in mean-square, weighted by the observed pinning fraction, is the
+    matching reference::
+
+        bound_mix^2 = f * bound_pinned^2 + (1 - f) * bound_free^2
+
+    This is an approximation, not a theorem: it assumes the two regimes are separable
+    and each attains its own bound. It is stated here so the sweep has a falsifiable
+    prediction to test rather than an unexplained residual, and it should be reported
+    as such.
+    """
+    if not 0.0 <= pinned_frac <= 1.0:
+        raise ValueError(f"pinned_frac must lie in [0, 1], got {pinned_frac}")
+    return float(np.sqrt(
+        pinned_frac * bound_pinned_m**2 + (1.0 - pinned_frac) * bound_free_m**2
+    ))
 
 
 def _distances(p: np.ndarray, anchors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

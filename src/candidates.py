@@ -22,6 +22,7 @@ from scipy.stats import qmc
 
 from .geometry import DEFAULT_GEO, GeoConfig
 from .propagation import MeasurementConfig
+from .profiling import profile_nuisance_at_position
 from .solver import SolverConfig, objective
 
 #: Number of candidate starting points generated per run.
@@ -138,19 +139,15 @@ def evaluate_costs(
     Nuisance parameters
     -------------------
     Candidates are 2D ``(x, y)`` only, while modes 2 and 4 carry nuisance parameters.
-    Those are held at their **nominal** values during screening: mode 2 uses the
-    configured nominal ``P0``/``beta``, mode 4 uses ``b = 0`` (both supplied by
-    :func:`src.solver.default_x0`).
+    With ``cfg.screening_nuisance='profiled'`` (the default), each candidate is scored
+    using its conditionally optimal nuisance values: clipped mean bias for mode 4 and
+    bounded two-variable linear least squares for mode 2. This is still far cheaper
+    than an IPOPT solve and ranks positions by the objective they can actually attain.
 
-    A known consequence worth reporting: when the data carries a large true NLOS bias
-    ``b_true``, mode 4's ranking is computed under a mismatched ``b = 0``, so every
-    candidate looks uniformly worse and the survivors can skew *outward* from the true
-    position (a point further from the anchors partially mimics the missing bias).
-    This costs some screening sharpness but not correctness - IPOPT estimates the real
-    ``b`` in the polish step and pulls the final answer back. The alternative,
-    profiling the nuisance out analytically at each candidate, was considered and
-    deliberately not taken: nominal screening keeps the prescreen a single cheap
-    objective call and keeps all four modes structurally identical.
+    ``'nominal'`` preserves the historical ablation in which mode 2 uses configured
+    nominal ``P0``/``beta`` and mode 4 uses ``b=0``. Comparing the two policies is a
+    useful measurement of how much screening quality was previously lost to nuisance
+    mismatch.
 
     Returns
     -------
@@ -163,8 +160,17 @@ def evaluate_costs(
     sigma = meas_cfg.rssi.sigma_db if cfg.uses_rssi else meas_cfg.range_.sigma_d_m
     d0_m = meas_cfg.rssi.d0_m
 
-    # Full decision vector with nuisance entries at their nominals; only the position
-    # entries vary across candidates.
+    if cfg.estimates_nuisance and cfg.screening_nuisance == "profiled":
+        return np.array(
+            [
+                profile_nuisance_at_position(p, z, anchors, cfg, meas_cfg).objective
+                for p in points
+            ],
+            dtype=float,
+        )
+
+    # Historical nominal-screening ablation: full decision vector with nuisance
+    # entries at their initial values; only the position entries vary.
     from .solver import default_x0
 
     theta = default_x0(cfg, anchors)

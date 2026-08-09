@@ -10,6 +10,19 @@ venv/
 .ruff_cache/
 .idea/
 .vscode/
+.claude/settings.local.json
+
+# Reproducible experiment outputs (publish final snapshots under artifacts/)
+experiments/results.json
+experiments/*_results.json
+experiments/*.csv
+figures/
+test_results*.txt
+exp*_results.txt
+
+# Public datasets are fetched reproducibly; do not commit third-party raw archives.
+data/raw/
+data/cache/
 
 # Streamlit
 .streamlit/secrets.toml

@@ -1,39 +1,12 @@
-"""Streamlit + Folium front end for the basinloc pipeline.
-
-Run with::
-
-    streamlit run app/streamlit_app.py
-
-Layout
-------
-**Sidebar** - the scenario: city reference point, box extent, anchor count, channel
-and ranging parameters, the NLOS bias, and the multistart controls (cluster count,
-centroid polishing). Nothing is hardcoded; changing the city is one pair of numbers.
-
-**Map** - anchors, ground truth, the 50 raw candidates (faint) with the 30 survivors
-highlighted, cluster centroids, the final estimates, and the CRLB 1-sigma ellipse
-around the true position. Layers are toggleable so the clutter can be peeled back.
-
-**Results** - all four solver modes run on the *same* candidate set, with a comparison
-table and a Plotly bar chart of achieved error against the CRLB bound.
-
-A note on the map view: it auto-fits the *anchor box*, not the CRLB ellipse. At
-macro-cell scale the RSSI ellipse is kilometres wide and fitting to it would zoom the
-map out until the anchor layout was unreadable.
-"""
+"""Streamlit/Folium front end for the legacy four-mode pipeline."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-import os
 
-# Streamlit runs this file as a script, so the repo root is not on sys.path the way it
-# is under pytest (which picks it up from conftest.py).
+# Streamlit runs this file as a script, so add the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-# Reduce MKL/OpenMP thread conflicts in the conda env.
-os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import folium
 import numpy as np

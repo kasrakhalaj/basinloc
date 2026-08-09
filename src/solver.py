@@ -1,53 +1,14 @@
-"""IPOPT solver: four localization modes over the two measurement models.
+"""Scaled IPOPT estimators for RSSI and range localization.
 
-The four modes are the cross product of {RSSI, range} x {unconstrained, constrained}:
-
-===== ========= ============================== ==================================
-Mode  Data      Free variables                  Bounds
-===== ========= ============================== ==================================
-1     RSSI      ``(x, y)``                      none
-2     RSSI      ``(x, y, P0, beta)``            box + P0 range + beta in [2.5, 4.5]
-3     range     ``(x, y)``                      none (bias fixed at 0)
-4     range     ``(x, y, b)``                   box + ``b`` in [0, b_max]
-===== ========= ============================== ==================================
-
-Both constrained modes jointly estimate a *bounded nuisance parameter* alongside
-position - they are not merely the unconstrained objective with a box bolted on.
-That structural parallel is the point: mode 2 recovers unknown propagation
-parameters, mode 4 recovers an unknown NLOS range bias, and in both cases the price
-is a looser CRLB (see :mod:`src.crlb`).
-
-Objectives are the noise-weighted sums of squared residuals from the module
-docstring of :mod:`src.propagation`::
-
-    modes 1/2:  sum_i [RSSI_i - (P0 - 10*beta*log10(d_i/d0))]^2 / sigma^2
-    modes 3/4:  sum_i [z_i - (d_i + b)]^2 / sigma_d^2
-
-Analytic gradients are supplied to IPOPT; the Hessian is left to L-BFGS
-(``hessian_approximation='limited-memory'``). For a 2-4 variable least-squares
-problem the quasi-Newton Hessian converges in a handful of iterations, and it keeps
-the code honest - a hand-written Hessian is a large surface for exactly the kind of
-silent sign error that this project's zero-noise tests exist to catch.
-
-**Problem scaling.** The raw problem is badly scaled: positions live at ~10^4 m
-while the weighted residuals are O(1), so the objective curvature with respect to a
-position coordinate is ~1e-7. L-BFGS initialised with the identity then takes steps
-the size of the gradient (a few cm) and crawls across an effectively flat landscape -
-exactly the "maximum iterations exceeded" failure the Monte Carlo CRLB test caught.
-Every decision variable is therefore mapped to roughly [-1, 1] before being handed
-to IPOPT (see :func:`_problem_scale_center`), which makes the curvature O(1) and
-convergence robust. The public :func:`objective`/:func:`gradient` stay in real
-units; the scaling is an internal affine map ``theta_real = center + scale * theta_scaled``.
-
-Solver backend: **cyipopt** (verified working in this environment). No pyomo
-fallback path is active; if cyipopt were unavailable the import below fails loudly
-rather than silently degrading.
+Modes 1/3 estimate position with fixed nuisance parameters; modes 2/4 also estimate
+``(P0, beta)`` or common range bias ``b``. Exact derivatives are the default.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from time import perf_counter
+from typing import Any, Literal
 
 import numpy as np
 
@@ -106,7 +67,7 @@ DEFAULT_B_MAX_M = 50.0
 
 #: Numerical floor on distance, metres. Keeps log10(d) and 1/d finite if the solver
 #: steps onto an anchor; well below any physically meaningful position error.
-_MIN_DIST_M = 1e-6
+MIN_DIST_M = 1e-6
 
 #: IPOPT statuses meaning "converged". 0 = optimal, 1 = solved to acceptable level.
 _CONVERGED_STATUSES = frozenset({0, 1})
@@ -114,44 +75,38 @@ _CONVERGED_STATUSES = frozenset({0, 1})
 
 @dataclass(frozen=True)
 class SolverConfig:
-    """Solver mode, bounds and IPOPT tuning knobs.
-
-    Attributes
-    ----------
-    mode:
-        One of :data:`ALL_MODES`.
-    geo:
-        Supplies the position box used by the constrained modes.
-    p0_nominal_dbm, beta_nominal:
-        Values held *fixed* in mode 1, and used as the initial guess in mode 2.
-    p0_half_width_db, beta_bounds, b_max_m:
-        Bounds for the jointly-estimated nuisance parameters.
-    tol, max_iter, print_level:
-        Passed through to IPOPT. ``print_level=0`` keeps the solver quiet, which
-        matters when the pipeline runs dozens of solves.
-    """
+    """Statistical design, bounds, loss, and IPOPT options."""
 
     mode: int = MODE_RSSI_UNCONSTRAINED
     geo: GeoConfig = field(default_factory=lambda: DEFAULT_GEO)
 
     p0_nominal_dbm: float = DEFAULT_P0_DBM
     beta_nominal: float = DEFAULT_BETA
+    b_fixed_m: float = 0.0
 
     p0_half_width_db: float = DEFAULT_P0_HALF_WIDTH_DB
     beta_bounds: tuple[float, float] = DEFAULT_BETA_BOUNDS
     b_max_m: float = DEFAULT_B_MAX_M
 
-    # The KKT-error tolerance handed to IPOPT on the *scaled* problem. Loosened
-    # from 1e-8 after the Monte Carlo suite showed that the L-BFGS Hessian
-    # approximation (limited-memory, deliberately used per the spec) cannot drive
-    # the scaled KKT error to 1e-8 in the flat valleys of this least-squares
-    # objective: it stagnates at the same objective value without formally
-    # converging, despite the solution being statistically indistinguishable from
-    # the optimum (a single mode-4 trial at tol=1e-8 exhibited this on a 300 m-
-    # jittered start). 1e-6 is still ~10^3 tighter than the ~20 m (range) and ~1 km
-    # (RSSI) CRLB bounds this solver is judged against, and well inside the 1e-3 m
-    # zero-noise recovery gate — it costs nothing measurable while making the
-    # convergence flag reliable across the full jittered-start Monte Carlo.
+    # Orthogonal design controls. ``None`` preserves the historical mode mapping:
+    # modes 1/3 have unbounded position, modes 2/4 use the city box.  Keeping this
+    # independent from nuisance estimation makes factorial experiments possible
+    # without inventing another collection of opaque mode numbers.
+    position_bounded: bool | None = None
+    nuisance_bounded: bool = True
+
+    # Constrained modes can be screened either with nuisance variables held at their
+    # initial nominal values (the historical behaviour) or analytically profiled out.
+    # Profiling scores a position by the best objective it can actually attain and
+    # prevents a wrong nominal nuisance value from distorting the survivor ranking.
+    screening_nuisance: Literal["profiled", "nominal"] = "profiled"
+
+    # These NLPs have only 2--4 variables, so the exact analytic Hessian is cheap.
+    loss: Literal["squared", "huber"] = "squared"
+    huber_delta_sigma: float = 1.5
+
+    # KKT tolerance on the affinely scaled problem. It is far tighter than the
+    # statistical error scale and passes the zero-noise recovery gate.
     tol: float = 1e-6
     max_iter: int = 500
     print_level: int = 0
@@ -166,6 +121,20 @@ class SolverConfig:
             raise ValueError(f"b_max_m must be non-negative, got {self.b_max_m}")
         if self.p0_half_width_db < 0.0:
             raise ValueError("p0_half_width_db must be non-negative")
+        if not np.isfinite(self.b_fixed_m):
+            raise ValueError(f"b_fixed_m must be finite, got {self.b_fixed_m}")
+        if self.screening_nuisance not in ("profiled", "nominal"):
+            raise ValueError(
+                "screening_nuisance must be 'profiled' or 'nominal', got "
+                f"{self.screening_nuisance!r}"
+            )
+        if self.loss not in ("squared", "huber"):
+            raise ValueError(f"loss must be 'squared' or 'huber', got {self.loss!r}")
+        if self.huber_delta_sigma <= 0.0 or not np.isfinite(self.huber_delta_sigma):
+            raise ValueError(
+                "huber_delta_sigma must be positive and finite, got "
+                f"{self.huber_delta_sigma}"
+            )
 
     # -- Derived descriptors ----------------------------------------------------
 
@@ -176,8 +145,30 @@ class SolverConfig:
 
     @property
     def is_constrained(self) -> bool:
-        """True when this mode jointly estimates a bounded nuisance (modes 2, 4)."""
+        """Backward-compatible alias for :attr:`estimates_nuisance`.
+
+        Historically this property conflated nuisance estimation with the presence
+        of bounds. New code should use :attr:`estimates_nuisance`,
+        :attr:`uses_position_bounds`, or :attr:`uses_nuisance_bounds` explicitly.
+        """
         return self.mode in CONSTRAINED_MODES
+
+    @property
+    def estimates_nuisance(self) -> bool:
+        """Whether the decision vector includes propagation/range nuisance terms."""
+        return self.mode in CONSTRAINED_MODES
+
+    @property
+    def uses_position_bounds(self) -> bool:
+        """Whether ``(x, y)`` is restricted to the configured geographic box."""
+        if self.position_bounded is not None:
+            return self.position_bounded
+        return self.mode in CONSTRAINED_MODES
+
+    @property
+    def uses_nuisance_bounds(self) -> bool:
+        """Whether jointly estimated nuisance variables use their physical boxes."""
+        return self.estimates_nuisance and self.nuisance_bounded
 
     @property
     def label(self) -> str:
@@ -209,43 +200,33 @@ class SolverConfig:
         as specified, so the solver may leave the map. Constrained modes get the
         configured box plus the nuisance bounds.
         """
-        if not self.is_constrained:
-            return (
-                np.full(self.n_vars, -np.inf),
-                np.full(self.n_vars, np.inf),
-            )
+        if self.uses_position_bounds:
+            lo = list(self.geo.lower_bounds)
+            hi = list(self.geo.upper_bounds)
+        else:
+            lo = [-np.inf, -np.inf]
+            hi = [np.inf, np.inf]
 
-        lo = list(self.geo.lower_bounds)
-        hi = list(self.geo.upper_bounds)
         if self.mode == MODE_RSSI_CONSTRAINED:
-            lo += [self.p0_nominal_dbm - self.p0_half_width_db, self.beta_bounds[0]]
-            hi += [self.p0_nominal_dbm + self.p0_half_width_db, self.beta_bounds[1]]
-        else:  # MODE_RANGE_CONSTRAINED
-            lo += [0.0]
-            hi += [self.b_max_m]
+            if self.uses_nuisance_bounds:
+                lo += [self.p0_nominal_dbm - self.p0_half_width_db, self.beta_bounds[0]]
+                hi += [self.p0_nominal_dbm + self.p0_half_width_db, self.beta_bounds[1]]
+            else:
+                lo += [-np.inf, -np.inf]
+                hi += [np.inf, np.inf]
+        elif self.mode == MODE_RANGE_CONSTRAINED:
+            if self.uses_nuisance_bounds:
+                lo += [0.0]
+                hi += [self.b_max_m]
+            else:
+                lo += [-np.inf]
+                hi += [np.inf]
         return np.array(lo, dtype=float), np.array(hi, dtype=float)
 
 
 @dataclass(frozen=True)
 class SolveResult:
-    """Outcome of one IPOPT solve.
-
-    Attributes
-    ----------
-    position:
-        Estimated ``(x, y)`` in ENU metres.
-    objective:
-        Final weighted sum-of-squares objective value.
-    converged:
-        True when IPOPT reported optimal or acceptable termination.
-    status, status_msg:
-        Raw IPOPT status code and message.
-    params:
-        Estimated nuisance parameters, by name. ``{"p0", "beta"}`` for mode 2,
-        ``{"b"}`` for mode 4, empty for the unconstrained modes.
-    mode, x0, n_iter:
-        Provenance: which mode ran, from which starting point.
-    """
+    """Position, nuisance estimates, objective, and IPOPT termination metadata."""
 
     position: np.ndarray
     objective: float
@@ -256,6 +237,9 @@ class SolveResult:
     mode: int
     x0: np.ndarray
     n_iter: int = -1
+    n_objective_evals: int = -1
+    n_gradient_evals: int = -1
+    runtime_s: float = float("nan")
 
     @property
     def label(self) -> str:
@@ -267,7 +251,31 @@ class SolveResult:
         return float(np.linalg.norm(self.position - np.asarray(p_true, dtype=float)))
 
 
-# -- Objective and gradient ------------------------------------------------------
+# -- Objective and derivatives --------------------------------------------------
+
+
+def _loss_terms(
+    resid: np.ndarray,
+    sigma: float,
+    cfg: SolverConfig,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return per-observation ``(rho, psi, psi_prime)`` in standardized units.
+
+    ``psi = d rho(u)/du`` and ``psi_prime = d psi/du`` for ``u=resid/sigma``.
+    The Huber convention matches squared loss inside the threshold:
+    ``rho=u^2`` and ``psi=2u``. At the measure-zero kink, zero curvature is the
+    conservative generalized-Hessian choice used by IPOPT.
+    """
+    u = np.asarray(resid, dtype=float) / sigma
+    if cfg.loss == "squared":
+        return u**2, 2.0 * u, np.full_like(u, 2.0)
+    delta = cfg.huber_delta_sigma
+    abs_u = np.abs(u)
+    inside = abs_u <= delta
+    rho = np.where(inside, u**2, 2.0 * delta * abs_u - delta**2)
+    psi = 2.0 * np.clip(u, -delta, delta)
+    psi_prime = np.where(abs_u < delta, 2.0, 0.0)
+    return rho, psi, psi_prime
 
 def _unpack(theta: np.ndarray, cfg: SolverConfig) -> tuple[np.ndarray, float, float, float]:
     """Split a decision vector into ``(position, p0, beta, b)``.
@@ -276,12 +284,79 @@ def _unpack(theta: np.ndarray, cfg: SolverConfig) -> tuple[np.ndarray, float, fl
     (``p0``/``beta``) or from zero (``b``), so the objective code below is mode-agnostic.
     """
     p = theta[0:2]
-    p0, beta, b = cfg.p0_nominal_dbm, cfg.beta_nominal, 0.0
+    p0, beta, b = cfg.p0_nominal_dbm, cfg.beta_nominal, cfg.b_fixed_m
     if cfg.mode == MODE_RSSI_CONSTRAINED:
         p0, beta = float(theta[2]), float(theta[3])
     elif cfg.mode == MODE_RANGE_CONSTRAINED:
         b = float(theta[2])
     return p, p0, beta, b
+
+
+def _validate_scales(sigma: float, d0_m: float) -> None:
+    if sigma <= 0.0 or not np.isfinite(sigma):
+        raise ValueError(f"sigma must be positive and finite, got {sigma}")
+    if d0_m <= 0.0 or not np.isfinite(d0_m):
+        raise ValueError(f"d0_m must be positive and finite, got {d0_m}")
+
+
+def _model_terms(
+    theta: np.ndarray,
+    anchors: np.ndarray,
+    cfg: SolverConfig,
+    d0_m: float,
+    order: int,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """Return measurement mean, Jacobian, and optionally per-link Hessians."""
+    p, p0, beta, b = _unpack(np.asarray(theta, dtype=float), cfg)
+    q = p[None, :] - np.asarray(anchors, dtype=float)
+    raw_d = np.linalg.norm(q, axis=1)
+    active = raw_d > MIN_DIST_M
+    d = np.maximum(raw_d, MIN_DIST_M)
+    n_obs, n_vars = len(d), cfg.n_vars
+
+    if cfg.uses_rssi:
+        k = 10.0 / np.log(10.0)
+        log_d = np.log(d / d0_m)
+        pred = p0 - k * beta * log_d
+    else:
+        pred = d + b
+    if order == 0:
+        return pred, None, None
+
+    jac = np.zeros((n_obs, n_vars), dtype=float)
+    if cfg.uses_rssi:
+        jac[:, :2] = -k * beta * q / d[:, None] ** 2
+        if cfg.mode == MODE_RSSI_CONSTRAINED:
+            jac[:, 2] = 1.0
+            jac[:, 3] = -k * log_d
+    else:
+        jac[:, :2] = q / d[:, None]
+        if cfg.mode == MODE_RANGE_CONSTRAINED:
+            jac[:, 2] = 1.0
+    jac[~active, :2] = 0.0
+    if order == 1:
+        return pred, jac, None
+
+    mean_hess = np.zeros((n_obs, n_vars, n_vars), dtype=float)
+    qq = q[:, :, None] * q[:, None, :]
+    if cfg.uses_rssi:
+        d2 = d**2
+        mean_hess[:, :2, :2] = -k * beta * (
+            np.eye(2)[None, :, :] / d2[:, None, None]
+            - 2.0 * qq / d2[:, None, None] ** 2
+        )
+        if cfg.mode == MODE_RSSI_CONSTRAINED:
+            cross = -k * q / d2[:, None]
+            mean_hess[:, :2, 3] = cross
+            mean_hess[:, 3, :2] = cross
+    else:
+        mean_hess[:, :2, :2] = (
+            np.eye(2)[None, :, :] / d[:, None, None]
+            - qq / d[:, None, None] ** 3
+        )
+    mean_hess[~active, :2, :] = 0.0
+    mean_hess[~active, :, :2] = 0.0
+    return pred, jac, mean_hess
 
 
 def objective(
@@ -292,26 +367,18 @@ def objective(
     sigma: float,
     d0_m: float = D0_M,
 ) -> float:
-    """Weighted sum of squared residuals for the active mode.
+    """Noise-standardized residual objective for the active mode.
 
     ``sigma`` is ``sigma_db`` for the RSSI modes and ``sigma_d_m`` for the range
-    modes. Exposed publicly because :mod:`src.candidates` evaluates exactly this
-    function during the prescreen - the screening cost and the solver objective must
-    be the same quantity for the top-30 filter to mean anything.
+    modes. ``cfg.loss='squared'`` gives weighted SSE; ``'huber'`` gives its robust
+    piecewise-quadratic alternative. Exposed publicly so screening and IPOPT always
+    evaluate the same statistical criterion.
     """
-    theta = np.asarray(theta, dtype=float)
-    p, p0, beta, b = _unpack(theta, cfg)
-
-    d = np.linalg.norm(anchors - p, axis=1)
-    d = np.maximum(d, _MIN_DIST_M)
-
-    if cfg.uses_rssi:
-        pred = p0 - 10.0 * beta * np.log10(d / d0_m)
-    else:
-        pred = d + b
-
+    _validate_scales(sigma, d0_m)
+    pred, _, _ = _model_terms(theta, anchors, cfg, d0_m, order=0)
     resid = z - pred
-    return float(np.sum(resid**2) / sigma**2)
+    rho, _, _ = _loss_terms(resid, sigma, cfg)
+    return float(np.sum(rho))
 
 
 def gradient(
@@ -322,43 +389,29 @@ def gradient(
     sigma: float,
     d0_m: float = D0_M,
 ) -> np.ndarray:
-    """Analytic gradient of :func:`objective` wrt the active decision vector.
-
-    For ``f = sum_i r_i^2 / sigma^2`` with ``r_i = z_i - h_i(theta)``::
-
-        df/dtheta = -2/sigma^2 * sum_i r_i * dh_i/dtheta
-
-    The ``dh_i/dtheta`` terms are exactly the ones the CRLB uses (:mod:`src.crlb`),
-    which is a useful cross-check: a sign error here would show up as the zero-noise
-    recovery test failing while the CRLB test still passes.
-    """
-    theta = np.asarray(theta, dtype=float)
-    p, p0, beta, b = _unpack(theta, cfg)
-
-    deltas = p[None, :] - anchors                      # (x - x_i, y - y_i)
-    d = np.linalg.norm(deltas, axis=1)
-    d = np.maximum(d, _MIN_DIST_M)
-
-    if cfg.uses_rssi:
-        pred = p0 - 10.0 * beta * np.log10(d / d0_m)
-        c = -10.0 * beta / np.log(10.0)
-        dh_dpos = c * deltas / (d**2)[:, None]         # (N, 2)
-    else:
-        pred = d + b
-        dh_dpos = deltas / d[:, None]                  # (N, 2) unit bearings
-
+    """Analytic gradient of :func:`objective`."""
+    _validate_scales(sigma, d0_m)
+    pred, jac, _ = _model_terms(theta, anchors, cfg, d0_m, order=1)
     resid = z - pred
-    w = -2.0 / sigma**2
+    _, psi, _ = _loss_terms(resid, sigma, cfg)
+    return -(psi @ jac) / sigma
 
-    grad = np.empty(cfg.n_vars, dtype=float)
-    grad[0:2] = w * (resid @ dh_dpos)
 
-    if cfg.mode == MODE_RSSI_CONSTRAINED:
-        grad[2] = w * np.sum(resid * 1.0)                          # dh/dP0 = 1
-        grad[3] = w * np.sum(resid * (-10.0 * np.log10(d / d0_m)))  # dh/dbeta
-    elif cfg.mode == MODE_RANGE_CONSTRAINED:
-        grad[2] = w * np.sum(resid * 1.0)                          # dh/db = 1
-    return grad
+def hessian(
+    theta: np.ndarray,
+    z: np.ndarray,
+    anchors: np.ndarray,
+    cfg: SolverConfig,
+    sigma: float,
+    d0_m: float = D0_M,
+) -> np.ndarray:
+    """Exact objective Hessian in physical parameter units."""
+    _validate_scales(sigma, d0_m)
+    pred, jac, mean_hess = _model_terms(theta, anchors, cfg, d0_m, order=2)
+    _, psi, psi_prime = _loss_terms(np.asarray(z) - pred, sigma, cfg)
+    gauss_newton = np.einsum("i,ij,ik->jk", psi_prime / sigma**2, jac, jac)
+    residual_curvature = np.einsum("i,ijk->jk", psi / sigma, mean_hess)
+    return gauss_newton - residual_curvature
 
 
 #: Floor on any scaling divisor, so a degenerate bound interval (e.g. ``b_max = 0``)
@@ -367,18 +420,7 @@ _MIN_SCALE = 1e-9
 
 
 def _problem_scale_center(cfg: SolverConfig) -> tuple[np.ndarray, np.ndarray]:
-    """Per-variable ``(scale, center)`` mapping real units to a well-scaled problem.
-
-    Each decision variable is centred on its bound interval and divided by that
-    interval's half-width, so the scaled variable lives in roughly ``[-1, 1]``::
-
-        theta_real = center + scale * theta_scaled
-
-    Position uses the bounding-box half-extent as its scale even in the
-    unconstrained modes: those have no bounds, but the box is still the natural
-    length scale of the problem, and scaling is about conditioning rather than
-    feasibility. See the module docstring for why this matters.
-    """
+    """Return ``scale, center`` for ``theta_real = center + scale*theta_scaled``."""
     geo = cfg.geo
     scale = [geo.extent_e_m / 2.0, geo.extent_n_m / 2.0]
     center = [0.0, 0.0]  # the ENU box is centred on the origin by construction
@@ -396,11 +438,7 @@ def _problem_scale_center(cfg: SolverConfig) -> tuple[np.ndarray, np.ndarray]:
 
 
 class _LocalizationProblem:
-    """cyipopt problem adapter. Unconstrained NLP: bounds only, no constraint rows.
-
-    Presents the *scaled* problem to IPOPT while evaluating the objective and
-    gradient in real units, so the maths stays readable and testable.
-    """
+    """Expose the scaled, bounds-only NLP to cyipopt."""
 
     def __init__(
         self,
@@ -419,18 +457,23 @@ class _LocalizationProblem:
         self._d0 = d0_m
         self._scale = scale
         self._center = center
+        self.n_iter = 0
+        self.n_objective_evals = 0
+        self.n_gradient_evals = 0
 
     def to_real(self, theta_scaled: np.ndarray) -> np.ndarray:
         """Map a scaled decision vector back to real units."""
         return self._center + self._scale * np.asarray(theta_scaled, dtype=float)
 
     def objective(self, theta_scaled: np.ndarray) -> float:
+        self.n_objective_evals += 1
         return objective(
             self.to_real(theta_scaled), self._z, self._anchors, self._cfg,
             self._sigma, self._d0,
         )
 
     def gradient(self, theta_scaled: np.ndarray) -> np.ndarray:
+        self.n_gradient_evals += 1
         # Chain rule through the affine map: d/d(scaled) = d/d(real) * scale.
         grad_real = gradient(
             self.to_real(theta_scaled), self._z, self._anchors, self._cfg,
@@ -438,16 +481,36 @@ class _LocalizationProblem:
         )
         return grad_real * self._scale
 
+    def hessianstructure(self) -> tuple[np.ndarray, np.ndarray]:
+        """Lower-triangular sparsity requested by cyipopt."""
+        return np.tril_indices(self._cfg.n_vars)
+
+    def hessian(
+        self,
+        theta_scaled: np.ndarray,
+        lagrange: np.ndarray,
+        obj_factor: float,
+    ) -> np.ndarray:
+        """Exact scaled Hessian of the Lagrangian in IPOPT's packed ordering."""
+        del lagrange  # m=0: there are no general constraint Hessians.
+        hess_real = hessian(
+            self.to_real(theta_scaled), self._z, self._anchors, self._cfg,
+            self._sigma, self._d0,
+        )
+        hess_scaled = self._scale[:, None] * hess_real * self._scale[None, :]
+        return float(obj_factor) * hess_scaled[np.tril_indices(self._cfg.n_vars)]
+
+    def intermediate(self, *args: Any) -> bool:
+        """Capture IPOPT's iteration count while allowing optimization to continue."""
+        if len(args) > 1:
+            self.n_iter = int(args[1])
+        return True
+
 
 # -- Public entry point ----------------------------------------------------------
 
 def default_x0(cfg: SolverConfig, anchors: np.ndarray) -> np.ndarray:
-    """Default starting point: the anchor centroid, plus nominal nuisance values.
-
-    The centroid is a neutral, data-independent guess that is guaranteed to sit
-    inside the convex hull of the anchors, hence inside the box for the constrained
-    modes.
-    """
+    """Anchor centroid plus nominal nuisance values."""
     centroid = np.mean(np.atleast_2d(anchors), axis=0)
     if cfg.mode == MODE_RSSI_CONSTRAINED:
         return np.array([centroid[0], centroid[1], cfg.p0_nominal_dbm, cfg.beta_nominal])
@@ -463,31 +526,7 @@ def solve_localization(
     meas_cfg: MeasurementConfig,
     x0: np.ndarray | None = None,
 ) -> SolveResult:
-    """Run one IPOPT solve for the configured mode.
-
-    Parameters
-    ----------
-    z:
-        Measurement vector of shape ``(N,)`` - RSSI in dBm for modes 1-2, range in
-        metres for modes 3-4.
-    anchors:
-        Anchor positions, shape ``(N, 2)``, ENU metres.
-    cfg:
-        Mode, bounds and IPOPT settings.
-    meas_cfg:
-        Supplies the noise scale (``sigma_db`` or ``sigma_d_m``) used to weight the
-        objective, and ``d0``.
-    x0:
-        Starting point. Accepts either a full decision vector or just a 2D position
-        (nuisance entries are then filled with their nominals), which is what lets
-        the multistart pipeline hand in bare candidate positions. Defaults to
-        :func:`default_x0`.
-
-    Returns
-    -------
-    :class:`SolveResult` with the estimated position, objective, convergence flag and
-    any estimated nuisance parameters.
-    """
+    """Solve one localization problem; a 2D ``x0`` gets nominal nuisance values."""
     z = np.asarray(z, dtype=float).reshape(-1)
     anchors = np.atleast_2d(np.asarray(anchors, dtype=float))
     if anchors.shape[1] != 2:
@@ -496,9 +535,21 @@ def solve_localization(
         raise ValueError(
             f"measurement count {z.shape[0]} does not match anchor count {anchors.shape[0]}"
         )
+    if not np.all(np.isfinite(z)) or not np.all(np.isfinite(anchors)):
+        raise ValueError("measurements and anchors must contain only finite values")
+    min_required = max(3, cfg.n_vars)
+    if len(anchors) < min_required:
+        raise ValueError(
+            f"mode {cfg.mode} needs at least {min_required} measurements for its "
+            f"{cfg.n_vars} decision variables, got {len(anchors)}"
+        )
 
     sigma = meas_cfg.rssi.sigma_db if cfg.uses_rssi else meas_cfg.range_.sigma_d_m
     d0_m = meas_cfg.rssi.d0_m
+    if sigma <= 0.0 or not np.isfinite(sigma):
+        raise ValueError(f"measurement sigma must be positive and finite, got {sigma}")
+    if d0_m <= 0.0 or not np.isfinite(d0_m):
+        raise ValueError(f"RSSI reference distance must be positive and finite, got {d0_m}")
 
     # Accept a bare 2D position and pad it out to the full decision vector.
     if x0 is None:
@@ -537,7 +588,6 @@ def solve_localization(
     )
     problem.add_option("print_level", int(cfg.print_level))
     problem.add_option("sb", "yes")                              # suppress banner
-    problem.add_option("hessian_approximation", "limited-memory")
     problem.add_option("tol", float(cfg.tol))
     problem.add_option("max_iter", int(cfg.max_iter))
     # IPOPT's default gradient-based NLP scaling is deliberately left ON. The two
@@ -548,7 +598,9 @@ def solve_localization(
     # gradient whose float64 round-off floor sits near 1e-10, so IPOPT grinds to
     # max_iter at points that are already optimal to within microns.
 
+    started = perf_counter()
     theta_scaled, info = problem.solve(theta0_scaled)
+    runtime_s = perf_counter() - started
     theta_opt = problem_obj.to_real(theta_scaled)
 
     status = int(info["status"])
@@ -571,4 +623,8 @@ def solve_localization(
         params=params,
         mode=cfg.mode,
         x0=theta0.copy(),
+        n_iter=problem_obj.n_iter,
+        n_objective_evals=problem_obj.n_objective_evals,
+        n_gradient_evals=problem_obj.n_gradient_evals,
+        runtime_s=runtime_s,
     )

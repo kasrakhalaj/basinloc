@@ -51,6 +51,18 @@ path was never needed** (that fallback is only a contingency if `cyipopt` fails 
 
 ## Running
 
+### Research-grade real-data benchmark
+
+`experiments/real_data_validation.py` performs a position-disjoint LoRa calibration
+and evaluation, then checks the BLE-NLOS residual distribution. It reports clustered
+confidence intervals, paired effects, tail errors, failures, boundary hits, interval
+coverage, objective evaluations, and runtime. See `docs/REAL_DATA_VALIDATION.md`.
+
+The advanced observation layer in `src/advanced_rssi.py` supports a two-component
+Gaussian likelihood, Gaussian MAP priors for uncertain `P0,beta`, per-anchor offsets,
+heteroscedastic noise, dense correlation, and left-censored missing links. These
+effects are kept separate from the compact exact-Hessian core solver.
+
 ### Tests
 
 ```
@@ -111,10 +123,9 @@ Weighted sum of squared residuals with the mode's parameters:
 - Mode 3: `min_{x,y} Σᵢ (z_i − d_i)² / σ_d²`
 - Mode 4: `min_{x,y,b} Σᵢ (z_i − (d_i + b))² / σ_d²`
 
-The analytic gradient is supplied to IPOPT; the Hessian is L-BFGS
-(`hessian_approximation='limited-memory'`). Decision variables are affinely scaled to
+Analytic gradients and exact Hessians are supplied to IPOPT. Decision variables are affinely scaled to
 ~[−1, 1] before solving — position curvature is ~10⁻⁷ at these scales, and the scaling is
-what makes L-BFGS converge reliably from arbitrary multistart seeds (see `solver.py`).
+what makes both strategies converge reliably from arbitrary multistart seeds (see `solver.py`).
 
 ### The CRLB
 
@@ -172,11 +183,10 @@ and run the expensive local solve only once per basin.
    *repulsion algorithm*) describes adaptive sampling that places new points away from
    already-explored basins; that is a legitimate future extension, deliberately **not**
    implemented here (see `src/candidates.py`).
-2. **Screen** — one evaluation of the *same* objective IPOPT minimizes (no solve) per
-   candidate; keep the cheapest 30. Nuisance parameters are held at their nominals during
-   screening. A known consequence: under large `b_true`, mode 4's ranking is computed under
-   a mismatched `b = 0` and survivors can skew outward — a screening sharpness loss, not a
-   correctness one, since IPOPT estimates the real `b` in the polish step.
+2. **Screen** — evaluate the objective at each candidate and keep the cheapest 30.
+   Jointly estimated nuisance parameters are profiled conditionally by default: mode 4
+   uses the clipped closed-form bias and mode 2 solves a bounded two-variable linear
+   least-squares problem. Historical nominal-value screening remains an explicit ablation.
 3. **Cluster** — K-means on the 30 survivors' raw `(x, y)` positions, `k = 3` by default
    (4 allowed), or `"auto"` choosing between 3 and 4 by silhouette score. Centroids are the
    means of their members.
@@ -204,8 +214,9 @@ Formal MLSL decides *whether a sample needs its own local search* with a probabi
 **critical-distance ("reduction") rule**: a point is skipped if another sample with a lower
 function value lies within a radius that shrinks as sampling proceeds (derived from the
 measure of the domain and the number of samples drawn). This project substitutes
-**K-means on raw Euclidean distance**, which is simpler, well understood, and adequate at
-this scale — but it is *not* the same thing. Spatial proximity does not imply a shared basin:
+**K-means on raw Euclidean distance**, which is simpler but not a reliable basin model.
+It is retained as a benchmark rather than presented as the global-search contribution.
+Spatial proximity does not imply a shared basin:
 a ridge in the objective can separate two points a few hundred metres apart into different
 local minima. The basin-consistency check exists precisely to surface where that proxy
 breaks down. This simplification is a deliberate, understood scope choice, and the
@@ -252,26 +263,27 @@ src/
   anchors.py       random anchor/target generation, geometry summary
   propagation.py   RSSI + distance models, measurement simulation
   crlb.py          FIM + CRLB (position-only and augmented)
-  solver.py        IPOPT wrapper, 4 modes, analytic gradients, variable scaling
+  solver.py        IPOPT wrapper, 4 modes, exact derivatives, robust loss, scaling
   candidates.py    LHS generation, objective prescreen, top-30 filter
-  clustering.py    K-means, centroids, basin-consistency diagnostic, polish
+  clustering.py    NumPy K-means benchmark, basin-consistency diagnostic, polish
+  profiling.py     closed-form nuisance profiling for candidate screening
+  global_search.py cost-aware multistart selection
   pipeline.py      wires candidates -> prescreen -> cluster -> polish -> CRLB
   metrics.py       RMSE, bias, CRLB efficiency, distinct-solution count, comparison table
-tests/
-  test_crlb_correctness.py   CRLB math + 500-trial Monte Carlo validation
-  test_solver_correctness.py the 4-mode zero-noise exact-recovery gate
-  test_pipeline.py           end-to-end pipeline, ablation, diagnostics, metrics
+experiments/
+  factorial_design.py   paired nuisance/bounds study
+  global_start_study.py equal-budget initializer comparison
+  robust_nlos_study.py  link-specific NLOS robustness study
+tests/                   derivative, CRLB, estimator, and pipeline validation
 app/streamlit_app.py         the interactive map + comparison app
 example.py                   full CLI run, no Streamlit
 ```
 
-## References
+## Research documentation
 
-- Rinnooy Kan, A. H. G. & Timmer, G. T. (1987). *Stochastic global optimization methods,
-  Part I: clustering methods; Part II: multi level method.* Mathematical Programming 39.
-- Boender, C. G. E. et al. (1982). *A Bayesian approach to global optimization.* Mathematical
-  Programming 22.
-- Tu, W. & Mayne, D. Q. (2002). *Studies of multi-start clustering for global optimization.*
-  ORSA Journal on Computing 14 (adaptive "repulsion" sampling — documented future work).
-- Wächter, A. & Biegler, L. T. (2006). *On the implementation of an interior-point filter
-  line-search algorithm for large-scale nonlinear programming.* Mathematical Programming 106.
+- [`docs/LITERATURE.md`](docs/LITERATURE.md): verified evidence map, comparable methods,
+  public datasets, and the recommended paper experiment matrix.
+- [`docs/PAPER_ANALYSIS_V2.md`](docs/PAPER_ANALYSIS_V2.md): interpretation of the current
+  pilot results and limits on the claims they support.
+- [`docs/DERIVATIONS.md`](docs/DERIVATIONS.md): objective, derivatives, FIM, and bounds.
+- [`docs/references.bib`](docs/references.bib): working bibliography.

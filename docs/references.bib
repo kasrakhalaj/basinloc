@@ -1,0 +1,498 @@
+% basinloc bibliography
+%
+% Compiled from established knowledge; entries have NOT been verified against
+% publisher metadata. Page ranges, volume/issue numbers and DOIs are the fields most
+% likely to be wrong. Verify each entry before submission - a wrong page range in a
+% reference list is the kind of error a reviewer notices immediately.
+%
+% Entries marked % VERIFY are ones where I am confident of the work but not of the
+% exact citation details.
+
+% ---------------------------------------------------------------- CRLB / estimation
+
+@book{kay1993estimation,
+  author    = {Kay, Steven M.},
+  title     = {Fundamentals of Statistical Signal Processing, Volume I: Estimation Theory},
+  publisher = {Prentice Hall},
+  year      = {1993},
+  note      = {Ch.~3 (CRLB), Ch.~7 (MLE asymptotics). Source for the partitioned-FIM
+               / Schur-complement nuisance-parameter result.}
+}
+
+@article{self1987asymptotic,
+  author  = {Self, Steven G. and Liang, Kung-Yee},
+  title   = {Asymptotic Properties of Maximum Likelihood Estimators and Likelihood
+             Ratio Tests Under Nonstandard Conditions},
+  journal = {Journal of the American Statistical Association},
+  volume  = {82},
+  number  = {398},
+  pages   = {605--610},
+  year    = {1987},
+  note    = {VERIFIED 2026-08-07. THE citation for our b_true=0 rows. Extends
+             Chernoff (1954) to the case where the true parameter lies ON the boundary
+             of the parameter space: the MLE interiority condition fails, so the MLE is
+             NOT asymptotically normal. The limiting law is the projection of a Gaussian
+             onto the feasible set -- an atom of probability mass at the boundary plus a
+             truncated-normal part. That atom is exactly our observed pinned_b_frac of
+             0.60--0.90, and it is why eff_joint sits below 1 without any bound being
+             violated: b_hat is biased by construction, so the unbiased CRLB simply does
+             not apply to it. Pair with gorman1990constrained (CCRB equals the ordinary
+             CRLB only at regular points, where no constraint is active) and
+             somekhbaruch2018nonexistence (no unbiased estimator exists at all over a
+             compact constrained set). Cite all three together when reporting the
+             non-regular regime; alone, each is easy to misread as a solver defect.}
+}
+
+@article{gorman1990constrained,
+  author  = {Gorman, John D. and Hero, Alfred O.},
+  title   = {Lower Bounds for Parametric Estimation with Constraints},
+  journal = {IEEE Transactions on Information Theory},
+  volume  = {36},
+  number  = {6},
+  pages   = {1285--1301},
+  month   = nov,
+  year    = {1990},
+  note    = {VERIFIED 2026-08-07. Constrained CRLB for implicit constraints G(theta)=0.
+             CAUTION: several bibliographies circulate a typo giving volume 26; the
+             correct volume is 36. Do not copy the wrong one.}
+}
+
+@article{stoica1998crb,
+  author  = {Stoica, Petre and Ng, Boon Chong},
+  title   = {On the {C}ram{\'e}r-{R}ao Bound Under Parametric Constraints},
+  journal = {IEEE Signal Processing Letters},
+  volume  = {5},
+  number  = {7},
+  pages   = {177--179},
+  month   = jul,
+  year    = {1998},
+  note    = {VERIFIED 2026-08-07. Gives the form to implement for task 4:
+             CCRB = U (U^T F U)^{-1} U^T, where U spans the null space of the
+             constraint gradient and U^T U = I. Reduces to the ordinary CRLB when F is
+             nonsingular. Easier to cite than Gorman \& Hero for a short paper.}
+}
+
+@article{marzetta1993simple,
+  author  = {Marzetta, Thomas L.},
+  title   = {A Simple Derivation of the Constrained Multiple Parameter
+             {C}ram{\'e}r-{R}ao Bound},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {41},
+  number  = {6},
+  pages   = {2247--2249},
+  year    = {1993},
+  note    = {Shortest derivation of the CCRB, plus a necessary condition for attaining
+             it with equality. Read this before implementing.}
+}
+
+@article{moore2007ccrb,
+  author  = {Moore, Terrence J. and Kozick, Richard J. and Sadler, Brian M.},
+  title   = {The Constrained {C}ram{\'e}r--{R}ao Bound From the Perspective of Fitting
+             a Model},
+  journal = {IEEE Transactions on Signal Processing},
+  year    = {2007},
+  note    = {Recasts the CCRB as an ordinary CRLB on a locally fitted lower-dimensional
+             model. Clarifies the regularity conditions.}
+}
+
+@article{somekhbaruch2018nonexistence,
+  author  = {Somekh-Baruch, Anelia and Leshem, Amir and Saligrama, Venkatesh},
+  title   = {On the Non-Existence of Unbiased Estimators in Constrained Estimation
+             Problems},
+  journal = {IEEE Transactions on Information Theory},
+  volume  = {64},
+  number  = {8},
+  pages   = {5549--5554},
+  year    = {2018},
+  doi     = {10.1109/TIT.2017.2731845},
+  note    = {CRITICAL FOR TASK 4. If the constrained set is compact and the candidate
+             distributions are mutually absolutely continuous, NO unbiased estimator
+             exists. basinloc's box constraints (beta in [1.5,4.5], P0 in [-15,15],
+             b >= 0 with an upper bound) are compact, so the CCRB's unbiasedness
+             premise does not hold here. Cite this rather than quietly applying the
+             CCRB. arXiv:1609.07415.}
+}
+
+@article{nitzan2019lehmann,
+  author  = {Nitzan, Eyal and Routtenberg, Tirza and Tabrikian, Joseph},
+  title   = {{C}ram{\'e}r-{R}ao Bound for Constrained Parameter Estimation Using
+             {L}ehmann-Unbiasedness},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {67},
+  number  = {3},
+  pages   = {753--768},
+  month   = feb,
+  year    = {2019},
+  note    = {The repair for the problem raised by somekhbaruch2018nonexistence: a
+             weaker (Lehmann) notion of unbiasedness under which a constrained bound is
+             well posed. This is the bound task 4 should actually implement.}
+}
+
+@inproceedings{nitzan2018limitations,
+  author    = {Nitzan, Eyal and Routtenberg, Tirza and Tabrikian, Joseph},
+  title     = {Limitations of Constrained {CRB} and an Alternative Bound},
+  booktitle = {IEEE Statistical Signal Processing Workshop (SSP)},
+  pages     = {673--677},
+  year      = {2018},
+  note      = {Short companion to nitzan2019lehmann. Read first - it states the failure
+               mode compactly.}
+}
+
+@book{vantrees2007bayesian,
+  editor    = {Van Trees, Harry L. and Bell, Kristine L.},
+  title     = {Bayesian Bounds for Parameter Estimation and Nonlinear
+               Filtering/Tracking},
+  publisher = {Wiley-IEEE Press},
+  year      = {2007},
+  note      = {Ziv-Zakai, Weiss-Weinstein. Needed when the unbiasedness assumption
+               fails - e.g. mode 3 under NLOS misspecification.}
+}
+
+% ------------------------------------------------------- RSS / localization bounds
+
+@article{patwari2003relative,
+  author  = {Patwari, Neal and Hero, Alfred O. and Perkins, Matt and
+             Correal, Neiyer S. and O'Dea, Robert J.},
+  title   = {Relative Location Estimation in Wireless Sensor Networks},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {51},
+  number  = {8},
+  pages   = {2137--2148},
+  year    = {2003},
+  note    = {Canonical RSS Fisher information under log-normal shadowing. Cite for the
+             RSSI FIM - this project re-derives it, it does not originate it.}
+}
+
+@article{costa2006dwmds,
+  author  = {Costa, Jose A. and Patwari, Neal and Hero, Alfred O.},
+  title   = {Distributed Weighted-Multidimensional Scaling for Node Localization in
+             Sensor Networks},
+  journal = {ACM Transactions on Sensor Networks},
+  volume  = {2},
+  number  = {1},
+  pages   = {39--64},
+  year    = {2006},
+  note    = {Reports RSS estimates that are nearly unbiased with variance close to the
+             CRLB - the precedent for basinloc's efficiency-ratio reporting. Also the
+             precedent for "cheap geometric estimate, then one local refinement",
+             which is what src/pipeline.py does.}
+}
+
+@article{patwari2005locating,
+  author  = {Patwari, Neal and Ash, Joshua N. and Kyperountas, Spyros and
+             Hero, Alfred O. and Moses, Randolph L. and Correal, Neiyer S.},
+  title   = {Locating the Nodes: Cooperative Localization in Wireless Sensor Networks},
+  journal = {IEEE Signal Processing Magazine},
+  volume  = {22},
+  number  = {4},
+  pages   = {54--69},
+  year    = {2005},
+  note    = {Readable survey. Best entry point to the field.}
+}
+
+@article{qi2006nlos,
+  author  = {Qi, Yihong and Kobayashi, Hisashi and Suda, Hirohito},
+  title   = {Analysis of Wireless Geolocation in a Non-Line-of-Sight Environment},
+  journal = {IEEE Transactions on Wireless Communications},
+  volume  = {5},
+  number  = {3},
+  pages   = {672--681},
+  year    = {2006},
+  note    = {CRLB with NLOS links. Justifies putting a bias parameter in the model.}
+}
+
+% ------------------------------------------------------------------ NLOS mitigation
+
+@article{guvenc2009survey,
+  author  = {G{\"u}ven{\c c}, {\.I}smail and Chong, Chia-Chin},
+  title   = {A Survey on {TOA} Based Wireless Localization and {NLOS} Mitigation
+             Techniques},
+  journal = {IEEE Communications Surveys \& Tutorials},
+  volume  = {11},
+  number  = {3},
+  pages   = {107--124},
+  year    = {2009},
+  note    = {Places this project's common-bias model at the simple end of the NLOS
+             spectrum. Cite when stating that limitation honestly.}
+}
+
+@inproceedings{chen1999nlos,           % VERIFY page range
+  author    = {Chen, Pi-Chun},
+  title     = {A Non-Line-of-Sight Error Mitigation Algorithm in Location Estimation},
+  booktitle = {IEEE Wireless Communications and Networking Conference (WCNC)},
+  year      = {1999},
+  note      = {Early residual-test approach to identifying NLOS links.}
+}
+
+% ------------------------------------------------- Optimization / global search
+
+@article{wachter2006ipopt,
+  author  = {W{\"a}chter, Andreas and Biegler, Lorenz T.},
+  title   = {On the Implementation of an Interior-Point Filter Line-Search Algorithm
+             for Large-Scale Nonlinear Programming},
+  journal = {Mathematical Programming},
+  volume  = {106},
+  number  = {1},
+  pages   = {25--57},
+  year    = {2006},
+  note    = {IPOPT. Cite for the solver.}
+}
+
+@article{rinnooykan1987mlsl,
+  author  = {Rinnooy Kan, A. H. G. and Timmer, G. T.},
+  title   = {Stochastic Global Optimization Methods Part {II}: Multi Level Single
+             Linkage},
+  journal = {Mathematical Programming},
+  volume  = {39},
+  number  = {1},
+  pages   = {57--78},
+  year    = {1987},
+  note    = {MLSL - ancestor of the cluster-the-survivors design in src/pipeline.py.}
+}
+
+@article{ugray2007multistart,           % VERIFY volume/pages
+  author  = {Ugray, Zsolt and Lasdon, Leon and Plummer, John and Glover, Fred and
+             Kelly, James and Mart{\'\i}, Rafael},
+  title   = {Scatter Search and Local {NLP} Solvers: A Multistart Framework for Global
+             Optimization},
+  journal = {INFORMS Journal on Computing},
+  volume  = {19},
+  number  = {3},
+  pages   = {328--340},
+  year    = {2007}
+}
+
+% ------------------------------------------------------- Model-based deep learning
+
+@article{shlezinger2023modelbased,
+  author  = {Shlezinger, Nir and Whang, Jay and Eldar, Yonina C. and
+             Dimakis, Alexandros G.},
+  title   = {Model-Based Deep Learning},
+  journal = {Proceedings of the IEEE},
+  volume  = {111},
+  number  = {5},
+  pages   = {465--499},
+  year    = {2023},
+  note    = {VERIFIED 2026-08-07. Framing reference for ML on top of a known signal
+             model. A longer monograph version appeared in Foundations and Trends in
+             Signal Processing 17(4):291--416, 2023.}
+}
+
+@inproceedings{gregor2010lista,
+  author    = {Gregor, Karol and LeCun, Yann},
+  title     = {Learning Fast Approximations of Sparse Coding},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  pages     = {399--406},
+  year      = {2010},
+  note      = {Origin of deep unfolding: unroll K optimizer iterations into K learned
+               layers.}
+}
+
+@article{monga2021unrolling,
+  author  = {Monga, Vishal and Li, Yuelong and Eldar, Yonina C.},
+  title   = {Algorithm Unrolling: Interpretable, Efficient Deep Learning for Signal and
+             Image Processing},
+  journal = {IEEE Signal Processing Magazine},
+  volume  = {38},
+  number  = {2},
+  pages   = {18--44},
+  year    = {2021},
+  note    = {VERIFIED 2026-08-07. The most readable introduction to unrolling. Start
+             here, not with gregor2010lista.}
+}
+
+@article{shlezinger2025unfolding,
+  author  = {Shlezinger, Nir and Segarra, Santiago and Zhang, Yonina and
+             Avrahami, Ariel and Davidov, Or and Routtenberg, Tirza and
+             Eldar, Yonina C.},
+  title   = {Deep Unfolding: Recent Developments, Theory, and Design Guidelines},
+  journal = {arXiv preprint arXiv:2512.03768},
+  year    = {2025},
+  note    = {VERIFY author list - the search returned it in an order I could not
+             confirm. Most recent unfolding tutorial; has explicit design guidelines.}
+}
+
+@article{unfolding2026review,
+  title   = {Comprehensive Review of Deep Unfolding Techniques for Next-Generation
+             Wireless Communication Systems},
+  journal = {IEEE Internet of Things Journal},
+  volume  = {13},
+  number  = {6},
+  pages   = {10379--10406},
+  year    = {2026},
+  note    = {VERIFY author list. Preprint arXiv:2502.05952. Current survey of unfolding
+             in wireless.}
+}
+
+@article{fan2023admm,
+  author  = {Fan, Wenbo and Liu, An and Li, Bin and Huang, Yonghui},
+  title   = {Fast Direct Localization for Millimeter Wave {MIMO} Systems via Deep
+             {ADMM} Unfolding},
+  journal = {IEEE Wireless Communications Letters},
+  volume  = {12},
+  number  = {4},
+  pages   = {748--752},
+  year    = {2023},
+  note    = {CLOSEST PRIOR ART for a learned-optimizer hybrid on this problem. Unfolds
+             an optimizer for localization specifically. VERIFY author first names.}
+}
+
+@article{localization2026survey,
+  title   = {Wireless Localization Using Deep Learning: A Survey},
+  journal = {AI Engineering (sciltp.com)},
+  year    = {2026},
+  note    = {VERIFY authors and venue details. Localization-specific DL survey, approx.
+             Jan 2026 - the most current entry point for the ML half of this project.}
+}
+
+@article{pan2025lwlm,
+  author  = {Pan, and others},
+  title   = {Large Wireless Localization Model ({LWLM}): A Foundation Model for
+             Positioning in {6G} Networks},
+  journal = {arXiv preprint arXiv:2505.10134},
+  year    = {2025},
+  note    = {VERIFY author list. Shows where the field's frontier is - foundation
+             models. Useful for framing why a small, interpretable, CRLB-benchmarked
+             study is still worth doing.}
+}
+
+@article{nessa2020mlindoor,
+  author  = {Nessa, Ahasanun and Adhikari, Bhagawat and Hussain, Fatima and
+             Fernando, Xavier N.},
+  title   = {A Survey of Machine Learning for Indoor Positioning},
+  journal = {IEEE Access},
+  volume  = {8},
+  pages   = {214945--214965},
+  year    = {2020},
+  note    = {Broad ML-for-positioning survey. Good for the related-work paragraph.}
+}
+
+% ---------------------------------------------------------------------- Propagation
+
+@book{rappaport2002wireless,
+  author    = {Rappaport, Theodore S.},
+  title     = {Wireless Communications: Principles and Practice},
+  edition   = {2nd},
+  publisher = {Prentice Hall},
+  year      = {2002},
+  note      = {Log-distance path loss and log-normal shadowing - the model in
+               src/propagation.py.}
+}
+
+% --------------------------------------------------- 2026 evidence-map additions
+
+@article{chitte2009distance,
+  author  = {Chitte, Sree Divya and Dasgupta, Soura and Ding, Zhi},
+  title   = {Distance Estimation From Received Signal Strength Under Log-Normal
+             Shadowing: Bias and Variance},
+  journal = {IEEE Signal Processing Letters},
+  volume  = {16},
+  number  = {3},
+  pages   = {216--218},
+  year    = {2009},
+  doi     = {10.1109/LSP.2008.2012229}
+}
+
+@article{huang2016unknown,
+  author  = {Huang, Jiyan and Liu, Peng and Lin, Wei and Gui, Guan},
+  title   = {{RSS}-Based Method for Sensor Localization with Unknown Transmit Power
+             and Uncertainty in Path Loss Exponent},
+  journal = {Sensors},
+  volume  = {16},
+  number  = {9},
+  pages   = {1452},
+  year    = {2016},
+  doi     = {10.3390/s16091452}
+}
+
+@article{tomic2015convex,
+  author  = {Tomic, Slavisa and Beko, Marko and Dinis, Rui},
+  title   = {{RSS}-Based Localization in Wireless Sensor Networks Using Convex
+             Relaxation: Noncooperative and Cooperative Schemes},
+  journal = {IEEE Transactions on Vehicular Technology},
+  volume  = {64},
+  number  = {5},
+  pages   = {2037--2050},
+  year    = {2015},
+  doi     = {10.1109/TVT.2014.2334397}
+}
+
+@article{carlino2019mixture,
+  author  = {Carlino, Luca and Jin, Di and Muma, Michael and Zoubir, Abdelhak M.},
+  title   = {Robust Distributed Cooperative {RSS}-Based Localization for Directed
+             Graphs in Mixed {LoS}/{NLoS} Environments},
+  journal = {EURASIP Journal on Wireless Communications and Networking},
+  volume  = {2019},
+  pages   = {19},
+  year    = {2019},
+  doi     = {10.1186/s13638-018-1335-7}
+}
+
+@article{najarro2020fast,
+  author  = {Najarro, Lismer Andres Caceres and Song, Iickho and Tomic, Slavisa and
+             Kim, Kiseon},
+  title   = {Fast Localization With Unknown Transmit Power and Path-Loss Exponent in
+             {WSN}s Based on {RSS} Measurements},
+  journal = {IEEE Communications Letters},
+  volume  = {24},
+  number  = {12},
+  pages   = {2756--2760},
+  year    = {2020},
+  doi     = {10.1109/LCOMM.2020.3016710}
+}
+
+@article{aubry2023placement,
+  author  = {Aubry, Augusto and Babu, Prabhu and De Maio, Antonio and Fatima, G.
+             and Sahu, Nitesh},
+  title   = {A Robust Framework to Design Optimal Sensor Locations for {TOA} or {RSS}
+             Source Localization Techniques},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {71},
+  pages   = {1293--1306},
+  year    = {2023},
+  doi     = {10.1109/TSP.2023.3262182}
+}
+
+@article{li2024ctup,
+  author  = {Li, Yingquan and Mukhopadhyay, Bodhibrata and Xu, Jiajie and
+             Alouini, Mohamed-Slim},
+  title   = {Experimental Validation of Cooperative {RSS}-Based Localization With
+             Unknown Transmit Power, Path Loss Exponent, and Precise Anchor Location},
+  journal = {IEEE Transactions on Wireless Communications},
+  volume  = {23},
+  number  = {11},
+  pages   = {16482--16497},
+  year    = {2024},
+  doi     = {10.1109/TWC.2024.3441643}
+}
+
+@article{hu2025efficient,
+  author  = {Hu, Shenghua and Zeng, Guangyang and Xue, Wenchao and Fang, Haitao and
+             Wu, Junfeng and Mu, Biqiang},
+  title   = {{RSS}-Based Localization: Ensuring Consistency and Asymptotic Efficiency},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {73},
+  pages   = {5257--5272},
+  year    = {2025},
+  doi     = {10.1109/TSP.2025.3641941}
+}
+
+@dataset{bilal2025lora,
+  author    = {Bilal, Muhammad and Magsi, Saeed and Hussain, Mehram and Yousaf,
+               Hamayoun and Aadil, Muhammad and Shah, Attique},
+  title     = {Empirical Evaluation of Min-Max and Trilateration Algorithms for
+               {LoRa}-Based Indoor Localization},
+  publisher = {Mendeley Data},
+  version   = {1},
+  year      = {2025},
+  doi       = {10.17632/d998sshcby.1}
+}
+
+@dataset{lopezruiz2026ujaloc,
+  author    = {L{\'o}pez Ruiz, Jos{\'e} Luis and Espinilla, Macarena},
+  title     = {{UJALoc-BLE-NLOS}: Real-World {BLE} Dataset for Indoor Localization
+               under {NLOS} Conditions},
+  publisher = {Zenodo},
+  year      = {2026},
+  doi       = {10.5281/zenodo.19076975}
+}

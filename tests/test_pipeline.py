@@ -43,6 +43,7 @@ from src.clustering import (
 )
 from src.crlb import range_crlb
 from src.geometry import DEFAULT_GEO
+from src.global_search import reduction_radius_m, select_reduction_starts
 from src.metrics import (
     COMPARISON_COLUMNS,
     comparison_table,
@@ -53,6 +54,7 @@ from src.metrics import (
     monte_carlo_efficiency,
 )
 from src.pipeline import UNPOLISHED_STATUS, run_all_modes, run_pipeline
+from src.profiling import profile_nuisance_at_position
 from src.propagation import (
     MeasurementConfig,
     RangeParams,
@@ -177,6 +179,51 @@ def test_prescreen_costs_match_a_direct_objective_evaluation():
 
     cand = prescreen(z, ANCHORS, cfg, MEAS_CFG, points=pts, n_survivors=5)
     assert cand.costs == pytest.approx(evaluate_costs(pts, z, ANCHORS, cfg, MEAS_CFG))
+
+
+def test_profiled_range_screening_recovers_conditional_bias():
+    """At fixed position, mode 4 has a closed-form clipped bias optimum."""
+    cfg = SolverConfig(mode=4, geo=GEO, screening_nuisance="profiled")
+    z = _measurements(4)
+    profile = profile_nuisance_at_position(P_TRUE, z, ANCHORS, cfg, MEAS_CFG)
+    expected = np.clip(
+        np.mean(z - np.linalg.norm(ANCHORS - P_TRUE, axis=1)), 0.0, cfg.b_max_m
+    )
+    assert profile.params["b"] == pytest.approx(expected)
+
+
+def test_profiled_screening_never_worse_than_nominal_for_joint_modes():
+    """Conditional minimization must weakly improve every candidate's score."""
+    points = generate_candidates(12, GEO, seed=91)
+    for mode in (2, 4):
+        z = _measurements(mode)
+        profiled = evaluate_costs(
+            points, z, ANCHORS,
+            SolverConfig(mode=mode, geo=GEO, screening_nuisance="profiled"),
+            MEAS_CFG,
+        )
+        nominal = evaluate_costs(
+            points, z, ANCHORS,
+            SolverConfig(mode=mode, geo=GEO, screening_nuisance="nominal"),
+            MEAS_CFG,
+        )
+        assert np.all(profiled <= nominal + 1e-10)
+
+
+def test_reduction_selector_keeps_sample_local_minima_not_spatial_centroids():
+    """A lower-cost neighbour suppresses a sample; a separated basin survives."""
+    from src.candidates import CandidateSet
+
+    points = np.array([[0.0, 0.0], [10.0, 0.0], [1000.0, 0.0], [1010.0, 0.0]])
+    costs = np.array([1.0, 2.0, 3.0, 4.0])
+    cand = CandidateSet(points=points, costs=costs, survivor_idx=np.arange(4))
+    selected = select_reduction_starts(cand, GEO, max_starts=3, radius_m=100.0)
+    assert selected.indices.tolist() == [0, 2]
+    assert selected.n_sample_local_minima == 2
+
+
+def test_reduction_radius_shrinks_as_sample_count_grows():
+    assert reduction_radius_m(500, GEO) < reduction_radius_m(50, GEO)
 
 
 def test_prescreen_sorts_nan_costs_last():
