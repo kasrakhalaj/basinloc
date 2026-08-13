@@ -289,7 +289,8 @@ src/
   metrics.py       RMSE, bias, CRLB efficiency, distinct-solution count, comparison table
 experiments/
   factorial_design.py   paired nuisance/bounds study
-  global_start_study.py equal-budget initializer comparison
+  global_start_study.py    historical pilot initializer comparison
+  global_start_study_v2.py robust random-geometry start-policy study
   robust_nlos_study.py  link-specific NLOS robustness study
 tests/                   derivative, CRLB, estimator, and pipeline validation
 app/streamlit_app.py         the interactive map + comparison app
@@ -303,4 +304,5 @@ example.py                   full CLI run, no Streamlit
 - [`docs/PAPER_ANALYSIS_V2.md`](docs/PAPER_ANALYSIS_V2.md): interpretation of the current
   pilot results and limits on the claims they support.
 - [`docs/DERIVATIONS.md`](docs/DERIVATIONS.md): objective, derivatives, FIM, and bounds.
+- [`docs/GLOBAL_START_STUDY_V2.md`](docs/GLOBAL_START_STUDY_V2.md): preregistered random-geometry start-policy design and reporting rules.
 - [`docs/references.bib`](docs/references.bib): working bibliography.

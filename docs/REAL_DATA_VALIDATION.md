@@ -65,7 +65,7 @@ from the authors would unlock the full BLE localization benchmark.
 
 ```powershell
 python experiments/real_data_validation.py
-python experiments/global_start_study.py --quick
+python experiments/global_start_study_v2.py --quick
 python -m pytest -q
 ```
 

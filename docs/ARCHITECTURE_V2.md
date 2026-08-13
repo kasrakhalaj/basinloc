@@ -121,12 +121,13 @@ active-bound estimator.
   position bounds.
 - `experiments/robust_nlos_study.py`: paired multi-geometry comparison of least
   squares, common-bias estimation, and Huber loss under link-specific obstruction.
-- `experiments/global_start_study.py`: equal-budget RSSI start-policy comparison
-  against a 30-solve best-known reference.
-- `experiments/global_start_study.py` already compares the finite reduction-style
-  selector, profiled best-starts, K-means and random multistart at equal budgets.
-  Replacing the finite selector with a formally calibrated MLSL schedule remains
-  future work.
+- `experiments/global_start_study.py`: historical pilot start-policy comparison.
+- `experiments/global_start_study_v2.py`: current random-geometry, fresh-candidate
+  start-policy experiment with objective-aware K-means representatives, profiled
+  nuisance starts, a mode-aware DE comparator, geometry-level bootstrap intervals,
+  and a stronger independent best-known reference. See `docs/GLOBAL_START_STUDY_V2.md`.
+  Replacing the finite reduction selector with a formally calibrated MLSL schedule
+  remains future work.
 
 The most defensible current research story is not “K-means solves localization.” It is
 the interaction between nuisance identifiability, physical bounds, model

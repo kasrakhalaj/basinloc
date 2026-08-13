@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import differential_evolution
 
-from .propagation import rssi_mean
+from .propagation import MeasurementConfig, rssi_mean
+
+if TYPE_CHECKING:
+    from .solver import SolverConfig
 
 
 def hu_transformed_ls_initializer(
@@ -88,3 +92,62 @@ def differential_evolution_start(
     result = differential_evolution(objective, bounds, seed=seed, popsize=popsize,
                                     maxiter=maxiter, polish=False, workers=1, updating="immediate")
     return DifferentialEvolutionStart(result.x.copy(), float(result.fun), count, bool(result.success))
+
+
+def differential_evolution_profiled_starts(
+    z: np.ndarray,
+    anchors: np.ndarray,
+    cfg: SolverConfig,
+    meas_cfg: MeasurementConfig,
+    max_evals: int,
+    n_starts: int = 3,
+    seed: int = 0,
+) -> tuple[np.ndarray, int]:
+    """DE starts using the *active mode's* profiled screening objective.
+
+    The historical DE helper is intentionally specific to RSS localization with
+    fixed ``P0`` and ``beta``.  Using it as a comparator for mode 2 is not fair: it
+    searches the nominal mode-1 landscape while the other selectors rank positions
+    by the mode-2 profiled objective.  This mode-aware variant evaluates each position
+    through :func:`profile_nuisance_at_position`, so modes with nuisance variables
+    are compared on the same conditional objective used by candidate prescreening.
+
+    ``max_evals`` is an upper budget rounded down to complete DE population
+    generations.  The returned count is the actual number of objective evaluations.
+    """
+    if max_evals < 10 or n_starts <= 0:
+        raise ValueError("max_evals>=10 and n_starts>0 required")
+    # Lazy import preserves the lightweight Hu/legacy initializers for environments
+    # where CyIpopt is not installed. Profiling itself depends on the solver module.
+    from .profiling import profile_nuisance_at_position
+
+    z = np.asarray(z, dtype=float).reshape(-1)
+    anchors = np.atleast_2d(np.asarray(anchors, dtype=float))
+    if len(z) != len(anchors):
+        raise ValueError("measurement count must match anchor count")
+
+    count = 0
+
+    def profiled_objective(position: np.ndarray) -> float:
+        nonlocal count
+        count += 1
+        return float(
+            profile_nuisance_at_position(position, z, anchors, cfg, meas_cfg).objective
+        )
+
+    bounds = list(zip(cfg.geo.lower_bounds, cfg.geo.upper_bounds))
+    popsize = 5
+    population_size = popsize * 2  # dimension is exactly two (x, y)
+    maxiter = max(0, max_evals // population_size - 1)
+    result = differential_evolution(
+        profiled_objective,
+        bounds,
+        seed=seed,
+        popsize=popsize,
+        maxiter=maxiter,
+        polish=False,
+        workers=1,
+        updating="immediate",
+    )
+    order = np.argsort(result.population_energies, kind="stable")[:n_starts]
+    return np.asarray(result.population[order], dtype=float), count

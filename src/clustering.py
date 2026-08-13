@@ -171,6 +171,49 @@ def cluster_candidates(
     )
 
 
+
+def select_best_cluster_members(
+    points: np.ndarray,
+    costs: np.ndarray,
+    clusters: ClusterResult,
+) -> np.ndarray:
+    """Return one objective-aware representative index per spatial cluster.
+
+    K-means centroids optimize squared *spatial* distance, not the localization
+    objective.  A centroid can therefore sit in a relatively poor part of the
+    objective landscape even when its cluster contains an excellent sampled start.
+    This selector keeps K-means' diversity benefit (one representative per cluster)
+    while choosing, inside each cluster, the member with the lowest screening cost.
+
+    The returned indices are local to ``points`` / ``costs``.  In the usual pipeline
+    those arrays are ``cand.survivors`` and ``cand.survivor_costs``.
+    """
+    pts = np.atleast_2d(np.asarray(points, dtype=float))
+    vals = np.asarray(costs, dtype=float).reshape(-1)
+    if pts.shape[1] != 2:
+        raise ValueError(f"points must have shape (n, 2), got {pts.shape}")
+    if len(pts) != len(vals) or len(pts) != len(clusters.labels):
+        raise ValueError(
+            "points, costs, and cluster labels must have the same length"
+        )
+
+    chosen: list[int] = []
+    for cid in range(clusters.k):
+        members = np.flatnonzero(clusters.labels == cid)
+        if len(members) == 0:
+            raise ValueError(f"cluster {cid} has no members")
+        finite = members[np.isfinite(vals[members])]
+        if len(finite):
+            best = int(finite[np.argmin(vals[finite])])
+        else:
+            # Defensive fallback: screening normally makes survivor costs finite.
+            # If every member is non-finite, use the actual sampled member nearest
+            # the centroid rather than inventing a new point.
+            d = np.linalg.norm(pts[members] - clusters.centroids[cid], axis=1)
+            best = int(members[np.argmin(d)])
+        chosen.append(best)
+    return np.asarray(chosen, dtype=int)
+
 def check_basin_consistency(
     points: np.ndarray,
     clusters: ClusterResult,

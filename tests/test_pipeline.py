@@ -40,6 +40,7 @@ from src.clustering import (
     check_basin_consistency,
     cluster_candidates,
     polish,
+    select_best_cluster_members,
 )
 from src.crlb import range_crlb
 from src.geometry import DEFAULT_GEO
@@ -262,12 +263,12 @@ def test_prescreen_sorts_nan_costs_last():
 # -- Stage 3: clustering -------------------------------------------------------------
 
 def test_multiple_starts_converge_to_same_optimum():
-    """Scattered starts must land on one optimum, or clustering is meaningless.
+    """Noiseless pipeline sanity case: all survivor starts recover one solution.
 
-    This is the multistart well-posedness check from the solver suite, exercised
-    through the *pipeline's* candidates rather than hand-picked starts: every
-    survivor's polish must end at (numerically) the same optimum, because that is
-    precisely what the clustering approach needs to be sound.
+    This deliberately easy test checks deterministic solver/pipeline consistency.
+    It does *not* establish that noisy RSS objectives are single-basin, and it is not
+    evidence that K-means start selection is useful.  The global-start experiment is
+    the place where multiple basins and start-policy value are measured.
     """
     z = _measurements(3)
     cfg = SolverConfig(mode=3, geo=GEO)
@@ -280,6 +281,21 @@ def test_multiple_starts_converge_to_same_optimum():
     positions = np.array([s.position for s in solutions])
     spread = float(np.max(np.linalg.norm(positions - positions[0], axis=1)))
     assert spread < 1e-2, f"survivors reached different optima (spread {spread:.3e} m)"
+
+
+def test_best_cluster_member_uses_objective_not_centroid_distance():
+    points = np.array([
+        [0.0, 0.0], [1.0, 0.0], [10.0, 0.0], [11.0, 0.0], [20.0, 0.0], [21.0, 0.0]
+    ])
+    clusters = cluster_candidates(points, k=3, seed=4)
+    # Make the lower-cost member in every cluster unambiguous.
+    costs = np.array([9.0, 1.0, 8.0, 2.0, 7.0, 3.0])
+    selected = select_best_cluster_members(points, costs, clusters)
+    assert len(selected) == 3
+    for cid, idx in enumerate(selected):
+        members = np.flatnonzero(clusters.labels == cid)
+        assert idx in members
+        assert costs[idx] == np.min(costs[members])
 
 
 def test_cluster_defaults_to_three_clusters():

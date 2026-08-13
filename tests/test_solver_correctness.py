@@ -9,8 +9,9 @@ Additional checks:
 
 - mode 2 must recover the true ``(P0, beta)`` that generated the data, and mode 4
   the true NLOS bias ``b``;
-- solving from scattered starting points must converge to the *same* optimum -
-  otherwise the clustering-based multistart approach is not even well-posed here;
+- on the noiseless sanity case, scattered starting points should converge to the same
+  exact solution; this checks solver consistency on an intentionally easy instance,
+  not the usefulness of multistart on noisy multimodal instances;
 - the converged objective must equal the noise-weighted sum of squared residuals
   evaluated by hand, and the analytic gradient must match finite differences;
 - mean position error must grow with noise, and the constrained modes must respect
@@ -147,7 +148,7 @@ def test_mode3_biased_under_nlos_while_mode4_corrects():
 
 @pytest.mark.parametrize("mode", [1, 2, 3, 4], ids=RSSI_MODE_IDS.get)
 def test_multiple_starts_converge_to_same_optimum(mode):
-    """Scattered starts must land on one optimum, or clustering is meaningless."""
+    """Noiseless sanity case: scattered starts should recover one exact solution."""
     z = _noiseless(mode)
     cfg = SolverConfig(mode=mode)
     starts = np.array(

@@ -6,7 +6,8 @@ from src.advanced_rssi import (GaussianPrior, RssiLikelihoodConfig,
 from src.calibration import calibrate_rssi
 from src.datasets import spatial_farthest_split
 from src.geometry_design import generate_geometry_strata, geometry_strata, rssi_geometry_metrics
-from src.initializers import hu_transformed_ls_initializer
+from src.initializers import (differential_evolution_profiled_starts,
+                              hu_transformed_ls_initializer)
 from src.propagation import rssi_mean
 
 
@@ -82,3 +83,22 @@ def test_em_mixture_detects_negative_component():
     residual=np.r_[rng.normal(0,1,1500),rng.normal(-10,2,500)]
     w,bias,s0,s1=fit_residual_mixture(residual)
     assert .15<w<.35 and -11<bias<-9 and .7<s0<1.4 and 1.3<s1<2.8
+
+
+def test_mode_aware_de_respects_budget_and_returns_three_positions():
+    from src.geometry import GeoConfig
+    from src.propagation import MeasurementConfig, RssiParams
+    from src.solver import SolverConfig
+
+    geo = GeoConfig(name="tiny", extent_e_m=20.0, extent_n_m=20.0)
+    anchors = np.array([[-8., -8.], [8., -8.], [8., 8.], [-8., 8.], [0., 9.]])
+    truth = np.array([1.0, -2.0])
+    meas = MeasurementConfig(rssi=RssiParams(p0_dbm=-40.0, beta=2.2, sigma_db=2.0))
+    z = rssi_mean(np.linalg.norm(anchors-truth, axis=1), meas.rssi.p0_dbm, meas.rssi.beta)
+    cfg = SolverConfig(mode=2, geo=geo, p0_nominal_dbm=-40.0, beta_nominal=2.2)
+    points, n_eval = differential_evolution_profiled_starts(
+        z, anchors, cfg, meas, max_evals=50, n_starts=3, seed=12
+    )
+    assert points.shape == (3, 2)
+    assert n_eval <= 50
+    assert np.all(geo.contains(points))

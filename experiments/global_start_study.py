@@ -1,8 +1,10 @@
-"""Equal-budget global-start comparison on the multimodal RSSI objective.
+"""Historical V1 pilot for the RSSI global-start comparison.
 
-The primary endpoint is best-known-objective success, not distance to truth. A global
-optimizer does not know truth and must be judged by the objective it minimizes. Position
-error is retained as a secondary statistical outcome.
+Kept for reproducibility of earlier exploratory results. New research runs should use
+``experiments/global_start_study_v2.py``: V2 regenerates candidate clouds per dataset,
+stratifies randomized geometries, uses profiled nuisance starts, adds objective-aware
+K-means representatives, fixes the mode-2 DE comparator, and uses a stronger independent
+best-known reference.
 """
 
 from __future__ import annotations
