@@ -11,12 +11,19 @@ This module implements the core mechanism in Chu et al.,
 * Fenton-Wilkinson approximate ML refinement,
 * optional sparse-dictionary updating (SDU).
 
-It is a structural reproduction, not a byte-for-byte implementation of the paper:
-the paper uses Bayesian Compressive Sensing (BCS), while BasinLoc uses a compact
-non-negative FISTA solver for the relaxed l1 problem in Eq. (22).  Everything after
-that sparse-recovery step follows the paper's stated equations closely enough to test
-its qualitative claims (shadowing, sensor-count, source-count, and SDU-iteration
-trends) without importing a separate BCS package.
+It is a structural reproduction, not a byte-for-byte implementation of the paper.
+The paper adopts Bayesian Compressive Sensing (BCS) with a fast RVM implementation.
+BasinLoc's default sparse stage is an auditable ARD/BCS-EM implementation based on the
+posterior/evidence hyperparameter updates in Ji, Xue & Carin (2008); this is closer in
+spirit to the paper than the earlier fixed-L1 FISTA surrogate, but it is *not* claimed
+to reproduce the exact ``BCS_fast_rvm`` control flow.  A globally-scaled non-negative
+FISTA solver remains available only as an explicit ablation.
+
+The paper's adaptive threshold is applied literally with no silent top-K rescue.  If
+the sparse stage cannot supply K candidates, callers receive a structured failure so
+experiments can report the failure rate rather than silently changing the algorithm.
+K-means weighted averaging, Fenton-Wilkinson ML, center-identity matching between SDU
+iterations, and dictionary updating otherwise follow the paper's stated flow.
 """
 from __future__ import annotations
 
@@ -42,10 +49,16 @@ class MultiSourceConfig:
     shadow_sigma_high_db: float = 12.0
     power_low_mw: float = 2000.0
     power_high_mw: float = 4000.0
+    sparse_method: str = "bcs_em"
     l1_lambda: float = 1e-3
     sdu_iterations: int = 7
     fista_max_iter: int = 2500
     fista_tol: float = 1e-8
+    bcs_max_iter: int = 250
+    bcs_tol: float = 1e-6
+    bcs_alpha_max: float = 1e12
+    bcs_damping: float = 0.35
+    bcs_initial_noise_fraction: float = 1e-2
     ml_max_iter: int = 400
 
     def __post_init__(self) -> None:
@@ -66,6 +79,16 @@ class MultiSourceConfig:
             raise ValueError("power bounds are invalid")
         if self.l1_lambda < 0:
             raise ValueError("l1_lambda must be non-negative")
+        if self.sparse_method not in {"bcs_em", "fista"}:
+            raise ValueError("sparse_method must be 'bcs_em' or 'fista'")
+        if self.bcs_max_iter <= 0 or self.bcs_tol <= 0:
+            raise ValueError("BCS iteration limit and tolerance must be positive")
+        if not np.isfinite(self.bcs_alpha_max) or self.bcs_alpha_max <= 1.0:
+            raise ValueError("bcs_alpha_max must be finite and greater than one")
+        if not 0.0 < self.bcs_damping <= 1.0:
+            raise ValueError("bcs_damping must be in (0,1]")
+        if not 0.0 < self.bcs_initial_noise_fraction < 1.0:
+            raise ValueError("bcs_initial_noise_fraction must be in (0,1)")
         if self.sdu_iterations <= 0:
             raise ValueError("sdu_iterations must be positive")
 
@@ -92,6 +115,59 @@ class MultiSourceEstimate:
     iterations: int
     sparse_support_size: int
     sparse_centers: np.ndarray
+    sparse_threshold: float = float("nan")
+    sparse_nonzero_count: int = 0
+    sparse_threshold_valid: bool = True
+    ml_objective_history: tuple[float, ...] = ()
+    center_match_history: tuple[tuple[int, ...], ...] = ()
+
+
+@dataclass(frozen=True)
+class SparseInitialization:
+    centers: np.ndarray
+    weights: np.ndarray
+    mask: np.ndarray
+    threshold: float
+    nonzero_count: int
+    solver: str = ""
+    solver_iterations: int = 0
+
+
+@dataclass(frozen=True)
+class SparseRecoveryResult:
+    weights: np.ndarray
+    solver: str
+    iterations: int
+    residual_norm: float
+    active_count: int
+
+
+class SparseCandidateError(RuntimeError):
+    """Raised when the paper's Eq. (23) threshold leaves fewer than K candidates."""
+
+    def __init__(
+        self,
+        threshold: float,
+        candidate_count: int,
+        nonzero_count: int,
+        n_sources: int,
+        *,
+        solver: str = "",
+        iteration: int | None = None,
+    ):
+        self.threshold = float(threshold)
+        self.candidate_count = int(candidate_count)
+        self.nonzero_count = int(nonzero_count)
+        self.n_sources = int(n_sources)
+        self.solver = str(solver)
+        self.iteration = None if iteration is None else int(iteration)
+        where = "" if iteration is None else f" at SDU iteration {iteration}"
+        solver_text = "" if not solver else f" ({solver})"
+        super().__init__(
+            f"Eq. (23) threshold{solver_text}{where} retained {candidate_count} "
+            f"candidates for K={n_sources}; "
+            "no top-K fallback is permitted in the scientific path"
+        )
 
 
 @dataclass(frozen=True)
@@ -207,14 +283,16 @@ def sparse_recovery_fista(
     lam: float,
     max_iter: int = 2500,
     tol: float = 1e-8,
+    coefficient_scale: float = 1.0,
 ) -> np.ndarray:
-    """Solve a normalized non-negative l1 sparse recovery with FISTA.
+    """Solve a non-negative L1 sparse-recovery surrogate with FISTA.
 
-    The paper solves its relaxed Eq. (22) with Bayesian Compressive Sensing.  We keep
-    the same objective shape but normalize the observation and dictionary columns
-    before FISTA so the paper's ``lambda=1e-3`` is numerically meaningful across
-    random sensor geometries.  The returned coefficients are mapped back to physical
-    power units.
+    The paper uses BCS after introducing its relaxed sparse objective.  This compact
+    surrogate minimizes a squared-L2 variant with a non-negative L1 penalty.  To keep
+    the numerical scale stable *without changing relative penalties across grid atoms*,
+    the observation and the entire dictionary are scaled by one common scalar and the
+    coefficients are represented in one common physical scale.  Unlike the previous
+    implementation, no column-by-column normalization is used.
     """
     r = np.asarray(observed, dtype=float).reshape(-1)
     A = np.atleast_2d(np.asarray(dictionary, dtype=float))
@@ -222,16 +300,19 @@ def sparse_recovery_fista(
         raise ValueError("dictionary row count must equal number of observations")
     if not np.all(np.isfinite(A)) or not np.all(np.isfinite(r)) or np.any(r < 0):
         raise ValueError("sparse recovery inputs must be finite and RSS must be non-negative")
+    if coefficient_scale <= 0 or not np.isfinite(coefficient_scale):
+        raise ValueError("coefficient_scale must be finite and positive")
 
-    col_norm = np.maximum(np.linalg.norm(A, axis=0), 1e-15)
+    # One global scaling preserves the relative geometry of dictionary columns.
+    # q is dimensionless and s = coefficient_scale*q remains in physical power units.
     r_norm = max(float(np.linalg.norm(r)), 1e-15)
-    B = A / col_norm[None, :]
+    B = A * (float(coefficient_scale) / r_norm)
     y_obs = r / r_norm
 
-    # Frobenius norm is an inexpensive upper bound on the spectral norm, hence this
-    # is a safe Lipschitz constant for grad ||y-Bx||^2.
+    # Frobenius norm is a safe upper bound on the spectral norm, therefore this is a
+    # conservative Lipschitz constant for grad ||y-Bq||_2^2.
     L = max(2.0 * float(np.sum(B * B)), 1e-12)
-    threshold = lam / L
+    threshold = float(lam) / L
     x = np.zeros(B.shape[1], dtype=float)
     y = x.copy()
     t = 1.0
@@ -246,24 +327,191 @@ def sparse_recovery_fista(
         t_new = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * t * t))
         y = x_new + ((t - 1.0) / t_new) * (x_new - x)
         x, t = x_new, t_new
-    return x * r_norm / col_norm
+    return x * float(coefficient_scale)
+
+
+def sparse_recovery_bcs_em(
+    observed: np.ndarray,
+    dictionary: np.ndarray,
+    *,
+    max_iter: int = 250,
+    tol: float = 1e-6,
+    coefficient_scale: float = 1.0,
+    alpha_max: float = 1e12,
+    damping: float = 0.35,
+    initial_noise_fraction: float = 1e-2,
+) -> SparseRecoveryResult:
+    """ARD/BCS evidence updates following Ji, Xue & Carin (2008).
+
+    The BCS paper gives the Gaussian posterior
+
+    ``mu = Sigma Phi.T g / sigma^2`` and
+    ``Sigma = (Phi.T Phi / sigma^2 + A)^-1``
+
+    together with the Type-II/EM updates ``alpha_i = gamma_i/mu_i^2`` and a
+    residual-based noise update.  This implementation evaluates the same posterior
+    through the MxM dual covariance ``C = sigma^2 I + Phi A^-1 Phi.T`` so a 441-point
+    grid does not require inverting a 441x441 matrix on every iteration.
+
+    Important reproduction guardrail: the localization paper uses the *fast RVM* BCS
+    implementation, whereas this routine uses the simpler simultaneous EM/ARD updates.
+    It is therefore named ``bcs_em`` and must not be described as an exact port of
+    ``BCS_fast_rvm``.  Because source powers are non-negative, the final posterior mean
+    is projected to its positive part before Eq. (23); the signed posterior itself is
+    still used during evidence learning.
+    """
+    y_raw = np.asarray(observed, dtype=float).reshape(-1)
+    A_raw = np.atleast_2d(np.asarray(dictionary, dtype=float))
+    if A_raw.shape[0] != len(y_raw):
+        raise ValueError("dictionary row count must equal number of observations")
+    if not np.all(np.isfinite(A_raw)) or not np.all(np.isfinite(y_raw)) or np.any(y_raw < 0):
+        raise ValueError("BCS inputs must be finite and RSS must be non-negative")
+    if coefficient_scale <= 0 or not np.isfinite(coefficient_scale):
+        raise ValueError("coefficient_scale must be finite and positive")
+    if max_iter <= 0 or tol <= 0:
+        raise ValueError("max_iter and tol must be positive")
+    if not 0.0 < damping <= 1.0:
+        raise ValueError("damping must be in (0,1]")
+
+    # One common scale only.  q is dimensionless and physical power is
+    # s = coefficient_scale*q.  Unlike the old code, no atom gets its own scale.
+    y_scale = max(float(np.linalg.norm(y_raw)), 1e-15)
+    B = A_raw * (float(coefficient_scale) / y_scale)
+    y = y_raw / y_scale
+    m, n = B.shape
+
+    # A neutral unit-variance ARD prior in q-space.  The noise initialization is a
+    # small fraction of the normalized observation energy and is subsequently learned.
+    alpha = np.ones(n, dtype=float)
+    sigma2 = max(
+        float(initial_noise_fraction) * float(np.dot(y, y)) / max(m, 1),
+        1e-10,
+    )
+    mu = np.zeros(n, dtype=float)
+    eye_m = np.eye(m, dtype=float)
+    eps_mu2 = 1e-18
+    iterations = 0
+
+    for it in range(1, max_iter + 1):
+        iterations = it
+        inv_alpha = 1.0 / np.clip(alpha, 1e-18, alpha_max)
+        C = sigma2 * eye_m + (B * inv_alpha[None, :]) @ B.T
+        # Tiny trace-scaled jitter is numerical insurance, not an algorithmic prior.
+        jitter = max(1e-14, 1e-12 * float(np.trace(C)) / max(m, 1))
+        try:
+            Cinv_y = np.linalg.solve(C + jitter * eye_m, y)
+            Cinv_B = np.linalg.solve(C + jitter * eye_m, B)
+        except np.linalg.LinAlgError:
+            Cinv = np.linalg.pinv(C + jitter * eye_m, rcond=1e-12)
+            Cinv_y = Cinv @ y
+            Cinv_B = Cinv @ B
+
+        mu_new = inv_alpha * (B.T @ Cinv_y)
+        quad = np.sum(B * Cinv_B, axis=0)
+        gamma = np.clip(inv_alpha * quad, 0.0, 1.0)
+
+        alpha_target = gamma / np.maximum(mu_new * mu_new, eps_mu2)
+        inactive = (gamma < 1e-10) & (np.abs(mu_new) < 1e-8)
+        alpha_target[inactive] = alpha_max
+        alpha_target = np.clip(alpha_target, 1e-12, alpha_max)
+
+        residual = y - B @ mu_new
+        denom = max(float(m) - float(np.sum(gamma)), 1.0)
+        sigma2_target = max(float(np.dot(residual, residual)) / denom, 1e-12)
+
+        # Log-space damping keeps positive hyperparameters stable when evidence
+        # updates are aggressive on highly coherent localization dictionaries.
+        log_alpha = (1.0 - damping) * np.log(alpha) + damping * np.log(alpha_target)
+        alpha_new = np.clip(np.exp(log_alpha), 1e-12, alpha_max)
+        sigma2_new = float(np.exp(
+            (1.0 - damping) * np.log(max(sigma2, 1e-18))
+            + damping * np.log(sigma2_target)
+        ))
+
+        rel_mu = float(np.linalg.norm(mu_new - mu) / max(1.0, np.linalg.norm(mu)))
+        rel_alpha = float(
+            np.max(np.abs(np.log(alpha_new) - np.log(alpha)))
+        )
+        rel_noise = abs(np.log(sigma2_new) - np.log(max(sigma2, 1e-18)))
+        mu, alpha, sigma2 = mu_new, alpha_new, sigma2_new
+        if rel_mu < tol and rel_alpha < max(10.0 * tol, 1e-5) and rel_noise < max(10.0 * tol, 1e-5):
+            break
+
+    physical = np.maximum(mu, 0.0) * float(coefficient_scale)
+    residual_norm = float(np.linalg.norm(A_raw @ physical - y_raw))
+    active = int(np.count_nonzero(alpha < min(alpha_max * 1e-3, 1e9)))
+    return SparseRecoveryResult(
+        weights=physical,
+        solver="bcs_em",
+        iterations=iterations,
+        residual_norm=residual_norm,
+        active_count=active,
+    )
+
+
+def _run_sparse_recovery(
+    observed: np.ndarray,
+    dictionary: np.ndarray,
+    cfg: MultiSourceConfig,
+) -> SparseRecoveryResult:
+    power_scale = 0.5 * (cfg.power_low_mw + cfg.power_high_mw)
+    if cfg.sparse_method == "bcs_em":
+        return sparse_recovery_bcs_em(
+            observed,
+            dictionary,
+            max_iter=cfg.bcs_max_iter,
+            tol=cfg.bcs_tol,
+            coefficient_scale=power_scale,
+            alpha_max=cfg.bcs_alpha_max,
+            damping=cfg.bcs_damping,
+            initial_noise_fraction=cfg.bcs_initial_noise_fraction,
+        )
+    weights = sparse_recovery_fista(
+        observed,
+        dictionary,
+        cfg.l1_lambda,
+        cfg.fista_max_iter,
+        cfg.fista_tol,
+        coefficient_scale=power_scale,
+    )
+    return SparseRecoveryResult(
+        weights=weights,
+        solver="fista",
+        iterations=cfg.fista_max_iter,
+        residual_norm=float(np.linalg.norm(dictionary @ weights - np.asarray(observed, dtype=float))),
+        active_count=int(np.count_nonzero(weights > max(1e-15, 1e-12 * float(np.max(weights))))),
+    )
+
 
 def adaptive_candidate_mask(sparse_weights: np.ndarray, n_sources: int) -> np.ndarray:
-    """Paper Eq. (23): Thr=max(s)-std(s), with a safe K-candidate fallback."""
+    """Apply the paper's Eq. (23) literally: Thr=max(s)-std(s).
+
+    There is deliberately no hidden top-K/top-6K rescue.  If the threshold does not
+    leave at least K candidates, the caller must treat that realization as a sparse-stage
+    failure rather than silently changing the algorithm.
+    """
     s = np.asarray(sparse_weights, dtype=float).reshape(-1)
     if len(s) < n_sources:
         raise ValueError("sparse vector is shorter than number of sources")
     thr = float(np.max(s) - np.std(s))
+    return s >= thr
+
+
+def _sparse_threshold_diagnostics(
+    sparse_weights: np.ndarray,
+    n_sources: int,
+    *,
+    solver: str = "",
+) -> tuple[float, np.ndarray, int]:
+    s = np.asarray(sparse_weights, dtype=float).reshape(-1)
+    thr = float(np.max(s) - np.std(s))
     mask = s >= thr
-    if int(mask.sum()) < n_sources + 1:
-        # BCS in the paper typically leaves a cloud around off-grid sources.  A
-        # finite-dimensional FISTA solution can be sharper; keep several strongest
-        # coefficients so K-means still performs the intended off-grid aggregation.
-        keep = min(len(s), max(n_sources + 1, 6 * n_sources))
-        idx = np.argsort(s)[-keep:]
-        mask = np.zeros_like(s, dtype=bool)
-        mask[idx] = True
-    return mask
+    nonzero = int(np.count_nonzero(s > max(1e-15, 1e-12 * float(np.max(s)))))
+    if int(mask.sum()) < n_sources:
+        raise SparseCandidateError(
+            thr, int(mask.sum()), nonzero, n_sources, solver=solver
+        )
+    return thr, mask, nonzero
 
 
 def weighted_cluster_centers(
@@ -297,19 +545,40 @@ def sparse_kmeans_initializer(
     grid: np.ndarray,
     cfg: MultiSourceConfig,
     seed: int | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> SparseInitialization:
     Phi = localization_dictionary(sensors, grid, cfg.path_loss_exponent)
-    s = sparse_recovery_fista(observed, Phi, cfg.l1_lambda, cfg.fista_max_iter, cfg.fista_tol)
-    mask = adaptive_candidate_mask(s, cfg.n_sources)
+    recovery = _run_sparse_recovery(observed, Phi, cfg)
+    s = recovery.weights
+    thr, mask, nonzero = _sparse_threshold_diagnostics(
+        s, cfg.n_sources, solver=recovery.solver
+    )
     pts = grid[mask]
     ww = s[mask]
-    # In a pathological perfectly sparse case candidate count can equal K, while the
-    # generic K-means helper requires k<n. Those points already define the centers.
     if len(pts) == cfg.n_sources:
-        return pts.copy(), s, mask
-    clusters = cluster_candidates(pts, k=cfg.n_sources, seed=seed)
-    centers = weighted_cluster_centers(pts, ww, clusters.labels, cfg.n_sources)
-    return centers, s, mask
+        centers = pts.copy()
+    else:
+        clusters = cluster_candidates(pts, k=cfg.n_sources, seed=seed)
+        centers = weighted_cluster_centers(pts, ww, clusters.labels, cfg.n_sources)
+    return SparseInitialization(
+        centers, s, mask, thr, nonzero,
+        solver=recovery.solver,
+        solver_iterations=recovery.iterations,
+    )
+
+
+def match_centers_to_reference(
+    centers: np.ndarray, reference_positions: np.ndarray
+) -> tuple[np.ndarray, tuple[int, ...]]:
+    """Order new K-means centers to preserve source/power identity across SDU iterations."""
+    c = np.atleast_2d(np.asarray(centers, dtype=float))
+    ref = np.atleast_2d(np.asarray(reference_positions, dtype=float))
+    if c.shape != ref.shape:
+        raise ValueError(f"center/reference shapes must match, got {c.shape} vs {ref.shape}")
+    cost = _pairwise_distances(ref, c)
+    rows, cols = linear_sum_assignment(cost)
+    perm = np.empty(len(ref), dtype=int)
+    perm[rows] = cols
+    return c[perm].copy(), tuple(int(x) for x in perm)
 
 
 def _shadow_moment_factor(sigma_db: float) -> float:
@@ -414,6 +683,7 @@ def refine_ml_slsqp(
         iterations=1,
         sparse_support_size=0,
         sparse_centers=p0.copy(),
+        ml_objective_history=(float(result.fun),),
     )
 
 def _replace_weak_grid_points(grid: np.ndarray, sparse_weights: np.ndarray, positions: np.ndarray) -> np.ndarray:
@@ -440,9 +710,10 @@ def estimate_multisource(
 ) -> MultiSourceEstimate:
     """Run SR/K-means initialization and optional SDU ML refinement.
 
-    ``iterations=1`` corresponds to the paper's SR-ML ablation (no dictionary update).
-    ``iterations=7`` corresponds to the paper's chosen SDU iteration count.
-    ``refine=False`` returns the sparse/K-means rough locations only.
+    ``iterations=1`` corresponds to the SR-ML ablation (no dictionary update).
+    Later iterations reuse the previous ML powers/sigma exactly as in Algorithm 1.
+    Because K-means labels are arbitrary, new centers are explicitly matched to the
+    previous ML source positions before those powers are reused.
     """
     n_iter = cfg.sdu_iterations if iterations is None else int(iterations)
     if n_iter <= 0:
@@ -450,16 +721,37 @@ def estimate_multisource(
     grid = regular_grid(cfg)
     powers = np.full(cfg.n_sources, 0.5 * (cfg.power_low_mw + cfg.power_high_mw))
     sigma_db = 0.5 * (cfg.shadow_sigma_low_db + cfg.shadow_sigma_high_db)
-    last_centers = np.empty((cfg.n_sources, 2), dtype=float)
-    last_s = np.zeros(len(grid), dtype=float)
-    last_mask = np.zeros(len(grid), dtype=bool)
+    last_init: SparseInitialization | None = None
     last_est: MultiSourceEstimate | None = None
+    objective_history: list[float] = []
+    match_history: list[tuple[int, ...]] = []
 
     for i in range(n_iter):
-        centers, s, mask = sparse_kmeans_initializer(
-            observed, sensors, grid, cfg, None if seed is None else seed + i
+        try:
+            init = sparse_kmeans_initializer(
+                observed, sensors, grid, cfg, None if seed is None else seed + i
+            )
+        except SparseCandidateError as exc:
+            raise SparseCandidateError(
+                exc.threshold,
+                exc.candidate_count,
+                exc.nonzero_count,
+                exc.n_sources,
+                solver=exc.solver or cfg.sparse_method,
+                iteration=i + 1,
+            ) from exc
+        centers = init.centers
+        if last_est is not None:
+            centers, perm = match_centers_to_reference(centers, last_est.positions)
+        else:
+            perm = tuple(range(cfg.n_sources))
+        match_history.append(perm)
+        last_init = SparseInitialization(
+            centers=centers, weights=init.weights, mask=init.mask,
+            threshold=init.threshold, nonzero_count=init.nonzero_count,
+            solver=init.solver, solver_iterations=init.solver_iterations,
         )
-        last_centers, last_s, last_mask = centers, s, mask
+
         if not refine:
             return MultiSourceEstimate(
                 positions=centers.copy(),
@@ -468,16 +760,23 @@ def estimate_multisource(
                 objective=float("nan"),
                 converged=True,
                 iterations=1,
-                sparse_support_size=int(mask.sum()),
+                sparse_support_size=int(init.mask.sum()),
                 sparse_centers=centers.copy(),
+                sparse_threshold=float(init.threshold),
+                sparse_nonzero_count=int(init.nonzero_count),
+                sparse_threshold_valid=True,
+                ml_objective_history=(),
+                center_match_history=tuple(match_history),
             )
+
         last_est = refine_ml_slsqp(observed, sensors, centers, powers, sigma_db, cfg)
-        powers = last_est.powers_mw
+        objective_history.append(float(last_est.objective))
+        powers = last_est.powers_mw.copy()
         sigma_db = last_est.shadow_sigma_db
         if i + 1 < n_iter:
-            grid = _replace_weak_grid_points(grid, s, last_est.positions)
+            grid = _replace_weak_grid_points(grid, init.weights, last_est.positions)
 
-    assert last_est is not None
+    assert last_est is not None and last_init is not None
     return MultiSourceEstimate(
         positions=last_est.positions,
         powers_mw=last_est.powers_mw,
@@ -485,8 +784,13 @@ def estimate_multisource(
         objective=last_est.objective,
         converged=last_est.converged,
         iterations=n_iter,
-        sparse_support_size=int(last_mask.sum()),
-        sparse_centers=last_centers.copy(),
+        sparse_support_size=int(last_init.mask.sum()),
+        sparse_centers=last_init.centers.copy(),
+        sparse_threshold=float(last_init.threshold),
+        sparse_nonzero_count=int(last_init.nonzero_count),
+        sparse_threshold_valid=True,
+        ml_objective_history=tuple(objective_history),
+        center_match_history=tuple(match_history),
     )
 
 

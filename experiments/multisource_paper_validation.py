@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
 from src.multisource import (
     MultiSourceConfig,
     MultiSourceScene,
+    SparseCandidateError,
     estimate_multisource,
     matched_position_errors,
     relative_rmse,
@@ -65,22 +66,51 @@ def _one_scene_trial(
     The scene and algorithm seed are supplied separately so a paired sweep can keep
     the data fixed while changing only the intended experimental factor.
     """
-    rough = estimate_multisource(
-        scene.observed_rss_linear, scene.sensors, cfg,
-        iterations=1, seed=algorithm_seed, refine=False
+    specs = (
+        ("sparse_kmeans", 1, False),
+        ("sr_ml", 1, True),
+        ("sdu", sdu_iterations, True),
     )
-    srml = estimate_multisource(
-        scene.observed_rss_linear, scene.sensors, cfg,
-        iterations=1, seed=algorithm_seed, refine=True
-    )
-    sdu = estimate_multisource(
-        scene.observed_rss_linear, scene.sensors, cfg,
-        iterations=sdu_iterations, seed=algorithm_seed, refine=True
-    )
-    rows = {}
-    for name, est in (("sparse_kmeans", rough), ("sr_ml", srml), ("sdu", sdu)):
+    rows: dict[str, dict] = {}
+    for name, iterations, refine in specs:
+        try:
+            est = estimate_multisource(
+                scene.observed_rss_linear,
+                scene.sensors,
+                cfg,
+                iterations=iterations,
+                seed=algorithm_seed,
+                refine=refine,
+            )
+        except SparseCandidateError as exc:
+            # Scientific path: record the literal Eq. (23) failure.  Do not rescue it
+            # with top-K candidates or drop the realization from the denominator.
+            rows[name] = {
+                "valid_run": False,
+                "status": "sparse_threshold_failure",
+                "sparse_failure_reason": str(exc),
+                "rrmse": float("nan"),
+                "rmse_m": float("nan"),
+                "max_error_m": float("nan"),
+                "converged": False,
+                "objective": float("nan"),
+                "estimated_sigma_db": float("nan"),
+                "support_size": int(exc.candidate_count),
+                "sparse_candidate_count": int(exc.candidate_count),
+                "sparse_nonzero_count": int(exc.nonzero_count),
+                "sparse_threshold": float(exc.threshold),
+                "sparse_solver": exc.solver or cfg.sparse_method,
+                "sparse_failed_iteration": exc.iteration,
+                "ml_objective_history": [],
+                "center_match_history": [],
+            }
+            continue
+
         errors = matched_position_errors(scene.sources, est.positions)
         rows[name] = {
+            "valid_run": True,
+            "status": "ok",
+            "sparse_failure_reason": "",
             "rrmse": relative_rmse(errors, cfg),
             "rmse_m": float(np.sqrt(np.mean(errors**2))),
             "max_error_m": float(np.max(errors)),
@@ -88,6 +118,13 @@ def _one_scene_trial(
             "objective": float(est.objective),
             "estimated_sigma_db": float(est.shadow_sigma_db),
             "support_size": int(est.sparse_support_size),
+            "sparse_candidate_count": int(est.sparse_support_size),
+            "sparse_nonzero_count": int(est.sparse_nonzero_count),
+            "sparse_threshold": float(est.sparse_threshold),
+            "sparse_solver": cfg.sparse_method,
+            "sparse_failed_iteration": None,
+            "ml_objective_history": [float(x) for x in est.ml_objective_history],
+            "center_match_history": [list(map(int, p)) for p in est.center_match_history],
         }
     return rows
 
@@ -136,18 +173,28 @@ def _summary(records: list[dict]) -> list[dict]:
     out = []
     for sweep, value, method in keys:
         rr = [r for r in records if r["sweep"] == sweep and r["value"] == value and r["method"] == method]
-        vals = np.asarray([r["rrmse"] for r in rr], float)
-        rmse = np.asarray([r["rmse_m"] for r in rr], float)
+        valid = [r for r in rr if bool(r.get("valid_run", True))]
+        vals = np.asarray([r["rrmse"] for r in valid], float)
+        rmse = np.asarray([r["rmse_m"] for r in valid], float)
+        n_total = len(rr)
+        n_valid = len(valid)
         out.append({
             "sweep": sweep,
             "value": value,
             "method": method,
-            "n": len(rr),
-            "mean_rrmse": float(np.mean(vals)),
-            "median_rrmse": float(np.median(vals)),
-            "mean_rmse_m": float(np.mean(rmse)),
-            "p90_rmse_m": float(np.percentile(rmse, 90)),
-            "convergence_rate": float(np.mean([r["converged"] for r in rr])),
+            "n_total": n_total,
+            "n_valid": n_valid,
+            "valid_run_rate": float(n_valid / n_total) if n_total else float("nan"),
+            "sparse_threshold_failure_rate": float(
+                np.mean([r.get("status") == "sparse_threshold_failure" for r in rr])
+            ) if n_total else float("nan"),
+            "mean_rrmse": float(np.mean(vals)) if n_valid else float("nan"),
+            "median_rrmse": float(np.median(vals)) if n_valid else float("nan"),
+            "mean_rmse_m": float(np.mean(rmse)) if n_valid else float("nan"),
+            "p90_rmse_m": float(np.percentile(rmse, 90)) if n_valid else float("nan"),
+            "convergence_rate_on_valid": float(
+                np.mean([r["converged"] for r in valid])
+            ) if n_valid else float("nan"),
         })
     return out
 
@@ -159,8 +206,12 @@ def _method_series(summary: list[dict], sweep: str, method: str) -> tuple[np.nda
 
 def _trend(summary: list[dict], sweep: str, expected: str) -> dict:
     x, y = _method_series(summary, sweep, "sdu")
-    rho, p = spearmanr(x, y)
-    ok = bool(rho > 0) if expected == "increase" else bool(rho < 0)
+    keep = np.isfinite(x) & np.isfinite(y)
+    if int(keep.sum()) >= 2:
+        rho, p = spearmanr(x[keep], y[keep])
+        ok = bool(rho > 0) if expected == "increase" else bool(rho < 0)
+    else:
+        rho, p, ok = float("nan"), float("nan"), False
     return {
         "sweep": sweep,
         "expected": expected,
@@ -174,11 +225,17 @@ def _trend(summary: list[dict], sweep: str, expected: str) -> dict:
 def _sdu_vs_srml(summary: list[dict], sweep: str) -> dict:
     by = {(r["value"], r["method"]): r for r in summary if r["sweep"] == sweep}
     values = sorted({r["value"] for r in summary if r["sweep"] == sweep})
-    improvements = [by[(v, "sr_ml")]["mean_rrmse"] - by[(v, "sdu")]["mean_rrmse"] for v in values]
+    improvements = []
+    for v in values:
+        a = by[(v, "sr_ml")]["mean_rrmse"]
+        b = by[(v, "sdu")]["mean_rrmse"]
+        if np.isfinite(a) and np.isfinite(b):
+            improvements.append(a - b)
     return {
         "sweep": sweep,
-        "mean_rrmse_improvement_srml_minus_sdu": float(np.mean(improvements)),
-        "sdu_better_on_fraction_of_settings": float(np.mean(np.asarray(improvements) > 0)),
+        "n_comparable_settings": len(improvements),
+        "mean_rrmse_improvement_srml_minus_sdu": float(np.mean(improvements)) if improvements else float("nan"),
+        "sdu_better_on_fraction_of_settings": float(np.mean(np.asarray(improvements) > 0)) if improvements else float("nan"),
     }
 
 
@@ -191,10 +248,13 @@ def _iteration_pairing_checks(records: list[dict]) -> list[dict]:
         for method in ("sparse_kmeans", "sr_ml"):
             max_spread_rrmse = 0.0
             max_spread_rmse_m = 0.0
+            status_invariant = True
             for trial in sorted({r["trial"] for r in rr}):
                 vals = [r for r in rr if r["trial"] == trial and r["method"] == method]
-                rrmse = np.asarray([r["rrmse"] for r in vals], dtype=float)
-                rmse_m = np.asarray([r["rmse_m"] for r in vals], dtype=float)
+                statuses = {r.get("status", "ok") for r in vals}
+                status_invariant = status_invariant and len(statuses) <= 1
+                rrmse = np.asarray([r["rrmse"] for r in vals if r.get("valid_run", True)], dtype=float)
+                rmse_m = np.asarray([r["rmse_m"] for r in vals if r.get("valid_run", True)], dtype=float)
                 if len(rrmse):
                     max_spread_rrmse = max(max_spread_rrmse, float(np.ptp(rrmse)))
                     max_spread_rmse_m = max(max_spread_rmse_m, float(np.ptp(rmse_m)))
@@ -203,7 +263,12 @@ def _iteration_pairing_checks(records: list[dict]) -> list[dict]:
                 "method": method,
                 "max_within_trial_rrmse_spread_across_I": max_spread_rrmse,
                 "max_within_trial_rmse_m_spread_across_I": max_spread_rmse_m,
-                "paired_baseline_invariant": bool(max_spread_rrmse <= 1e-15 and max_spread_rmse_m <= 1e-9),
+                "paired_status_invariant": bool(status_invariant),
+                "paired_baseline_invariant": bool(
+                    status_invariant
+                    and max_spread_rrmse <= 1e-15
+                    and max_spread_rmse_m <= 1e-9
+                ),
             })
     return out
 
@@ -216,11 +281,15 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         w.writeheader(); w.writerows(rows)
 
 
-def run(trials: int, *, quick: bool = False) -> dict:
+def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_em") -> dict:
     # Quick mode is a smoke/trend check, not a numerical paper reproduction.
     # Lower inner iteration caps keep it interactive while preserving the same model
     # and sweep structure.
-    base = MultiSourceConfig(fista_max_iter=500, ml_max_iter=120) if quick else MultiSourceConfig()
+    base = (
+        MultiSourceConfig(sparse_method=sparse_method, bcs_max_iter=80, fista_max_iter=500, ml_max_iter=120)
+        if quick
+        else MultiSourceConfig(sparse_method=sparse_method)
+    )
     records: list[dict] = []
     started = time.perf_counter()
 
@@ -278,8 +347,10 @@ def run(trials: int, *, quick: bool = False) -> dict:
             "paper_url": PAPER_URL,
             "trials_per_setting": trials,
             "quick_mode": bool(quick),
+            "sparse_method": sparse_method,
             "paper_trials": 5000,
-            "implementation_note": "Structural reproduction: paper BCS sparse recovery is replaced by non-negative FISTA for Eq. (22); weighted K-means centers, F-W ML, and SDU logic follow the paper.",
+            "implementation_note": "Structural reproduction: sparse recovery uses a BCS/ARD EM implementation based on Ji-Xue-Carin posterior/evidence updates, not an exact port of the paper's BCS_fast_rvm; Eq. (23) is literal with no top-K fallback; weighted K-means, F-W ML, center matching, and SDU logic follow the stated paper flow.",
+            "sparse_failure_policy": "Eq. (23) failures are recorded as invalid runs and remain in the denominator; they are never silently rescued.",
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
             "elapsed_seconds": time.perf_counter() - started,
         },
@@ -294,10 +365,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--trials", type=int, default=None)
+    ap.add_argument("--sparse-method", choices=("bcs_em", "fista"), default="bcs_em")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "multisource_paper")
     args = ap.parse_args()
     trials = args.trials if args.trials is not None else (1 if args.quick else 30)
-    result = run(trials, quick=args.quick)
+    result = run(trials, quick=args.quick, sparse_method=args.sparse_method)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "multisource_paper_validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     _write_csv(args.out_dir / "multisource_paper_summary.csv", result["summary"])

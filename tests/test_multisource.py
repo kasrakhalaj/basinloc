@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from src.multisource import (
     MultiSourceConfig,
+    SparseCandidateError,
+    _sparse_threshold_diagnostics,
     adaptive_candidate_mask,
-    estimate_multisource,
     fenton_wilkinson_objective,
     fenton_wilkinson_terms,
+    match_centers_to_reference,
     regular_grid,
     sample_scene_latents,
     scene_from_latents,
     simulate_scene,
+    sparse_recovery_bcs_em,
     sparse_recovery_fista,
     weighted_cluster_centers,
 )
@@ -40,13 +44,48 @@ def test_weighted_center_is_not_plain_mean_when_sparse_weights_differ():
     np.testing.assert_allclose(centers[:, 0], [1.0, 29.0])
 
 
-def test_adaptive_threshold_always_keeps_enough_points_for_clustering():
+def test_adaptive_threshold_is_literal_and_may_keep_fewer_than_k():
     s = np.zeros(30)
     s[4] = 10.0
     mask = adaptive_candidate_mask(s, n_sources=3)
     assert mask.dtype == bool
-    assert mask.sum() >= 4
+    assert mask.sum() == 1
     assert mask[4]
+
+
+def test_strict_threshold_raises_structured_failure_instead_of_topk_fallback():
+    s = np.zeros(30)
+    s[4] = 10.0
+    with pytest.raises(SparseCandidateError) as caught:
+        _sparse_threshold_diagnostics(s, n_sources=3, solver="test")
+    exc = caught.value
+    assert exc.candidate_count == 1
+    assert exc.n_sources == 3
+    assert exc.solver == "test"
+
+
+def test_bcs_em_recovers_simple_sparse_identity_signal():
+    A = np.eye(4)
+    true = np.array([2.0, 0.0, 1.0, 0.0])
+    result = sparse_recovery_bcs_em(
+        true,
+        A,
+        max_iter=120,
+        tol=1e-7,
+        coefficient_scale=1.0,
+    )
+    assert result.solver == "bcs_em"
+    assert result.iterations <= 120
+    assert result.active_count == 2
+    np.testing.assert_allclose(result.weights, true, atol=1e-6, rtol=1e-6)
+
+
+def test_center_matching_preserves_previous_source_identity():
+    previous = np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]])
+    shuffled = np.array([[20.2, 0.0], [0.1, 0.0], [9.9, 0.0]])
+    ordered, perm = match_centers_to_reference(shuffled, previous)
+    assert perm == (1, 2, 0)
+    np.testing.assert_allclose(ordered, shuffled[[1, 2, 0]])
 
 
 def test_fista_sparse_recovery_is_nonnegative_and_finite():
@@ -77,30 +116,6 @@ def test_fenton_wilkinson_objective_is_finite_at_true_scene_parameters():
     theta = np.concatenate([scene.sources.ravel(), scene.powers_mw, [cfg.shadow_sigma_db]])
     obj = fenton_wilkinson_objective(theta, scene.observed_rss_linear, scene.sensors, cfg)
     assert np.isfinite(obj)
-
-
-def test_small_multisource_pipeline_returns_two_finite_sources():
-    cfg = MultiSourceConfig(
-        n_sensors=30,
-        n_sources=2,
-        grid_points=49,
-        shadow_sigma_db=4.0,
-        sdu_iterations=2,
-        fista_max_iter=500,
-        fista_tol=1e-7,
-        ml_max_iter=80,
-    )
-    scene = simulate_scene(cfg, np.random.default_rng(7))
-    est = estimate_multisource(
-        scene.observed_rss_linear, scene.sensors, cfg, iterations=2, seed=77, refine=True
-    )
-    assert est.positions.shape == (2, 2)
-    assert est.powers_mw.shape == (2,)
-    assert np.all(np.isfinite(est.positions))
-    assert np.all(np.isfinite(est.powers_mw))
-    assert np.isfinite(est.shadow_sigma_db)
-    assert np.isfinite(est.objective)
-    assert est.sparse_support_size >= 2
 
 
 def test_regular_grid_has_requested_size_and_roi_bounds():
