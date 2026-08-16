@@ -37,13 +37,17 @@ initializes one IPOPT solve. Thus the local-solve budget is identical to Prescre
 \paragraph{Hu two-step estimator.}
 Following Hu et al. (2025), a bias-corrected transformed linear least-squares estimate
 is followed by one Gauss--Newton iteration. This is a standalone low-complexity
-estimator, not an IPOPT multistart strategy.
+estimator, not an IPOPT multistart strategy. Its theoretical consistency and efficiency
+claims are asymptotic; here it is used as a finite-sample literature baseline with 10
+anchors.
 
 \section{Evaluation}
 Each dataset uses a fresh candidate cloud. An independent high-budget multistart probe
-defines a best-known objective; this reference is empirical and is not claimed to prove
-global optimality. We report position error, objective regret, best-known hit rate, and
-computational cost. Paired comparisons use the identical geometry and noise realization.
+is recorded as a separate reference. The empirical best-known objective is the minimum
+objective observed across that reference and all tested methods; it is not claimed to
+prove global optimality. We report position error, objective regret, best-known hit rate,
+and computational cost. Paired win/tie/loss comparisons use the attained objectives
+directly on identical geometry and noise realizations.
 
 \section{Results}
 Run \texttt{python experiments/start\_method\_comparison.py}. The script generates

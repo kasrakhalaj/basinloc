@@ -43,20 +43,27 @@ The known-noise estimator of Hu et al. is implemented as a standalone estimator:
    objective.
 
 It uses no IPOPT. Therefore it is not described as an equal-compute multistart method;
-its runtime and evaluation counts are reported separately.
+its runtime and evaluation counts are reported separately. The paper's consistency and
+asymptotic-efficiency guarantees are asymptotic in the number of measurements/sensors,
+so with 10 anchors this experiment treats Hu's method as a finite-sample literature
+baseline rather than assuming the asymptotic theorem must be numerically exact.
 
 Reference: S. Hu, G. Zeng, W. Xue, H. Fang, J. Wu, and B. Mu,
 "RSS-Based Localization: Ensuring Consistency and Asymptotic Efficiency,"
 *IEEE Transactions on Signal Processing*, vol. 73, pp. 5257--5272, 2025,
 DOI: `10.1109/TSP.2025.3641941`.
 
-## Best-known reference
+## Independent reference and empirical best-known objective
 
 Every geometry/noise dataset gets an **independent 200-point candidate cloud**. A
 high-budget set of 30 objective-good and spatially diverse starts is polished by IPOPT.
-The lowest converged objective is called `best_known_objective`.
+Its lowest converged objective is recorded as `independent_reference_objective`.
 
-This is an empirical reference, not a proof of global optimality.
+After the three tested methods are evaluated, `best_known_objective` is defined as the
+minimum objective actually observed across the independent reference and all tested
+methods. This avoids mislabeling a tested solution that beats the reference as merely
+"zero regret" against an outdated reference value. It is still an empirical
+best-known value, not a proof of global optimality.
 
 ## Primary outputs
 

@@ -52,3 +52,70 @@ def test_lhs_is_reproducible_and_inside_box():
     np.testing.assert_allclose(a, b)
     assert np.all(a >= geo.lower_bounds)
     assert np.all(a <= geo.upper_bounds)
+
+
+def test_paired_uses_attained_objective_not_clipped_regret():
+    from experiments.start_method_comparison import _paired
+
+    # Both methods can have zero regret if they beat an external reference, but they
+    # are not tied with each other.  The lower attained objective must win.
+    common = {"geometry": 0, "trial": 0, "objective_regret": 0.0,
+              "objective_tolerance": 1e-6, "position_error_m": 1.0}
+    records = [
+        {**common, "strategy": "top3", "winner_objective": 95.0},
+        {**common, "strategy": "prescreen_kmeans3", "winner_objective": 90.0},
+        {**common, "strategy": "hu_two_step", "winner_objective": 97.0},
+    ]
+    rows = {row["strategy_vs_top3"]: row for row in _paired(records)}
+    assert rows["prescreen_kmeans3"]["objective_win_rate"] == 1.0
+    assert rows["prescreen_kmeans3"]["objective_tie_rate"] == 0.0
+    assert rows["hu_two_step"]["objective_loss_rate"] == 1.0
+
+
+def test_empirical_best_known_includes_tested_methods():
+    from experiments.start_method_comparison import StrategyOutcome, _empirical_best_known_objective
+    from src.solver import SolveResult
+
+    reference = SolveResult(
+        position=np.zeros(2), objective=100.0, converged=True, status=0,
+        status_msg="ok", params={}, mode=1, x0=np.zeros(2)
+    )
+    outcome = StrategyOutcome(
+        position=np.ones(2), objective=90.0, converged=True,
+        selection_objective_evals=0, local_solves=0, local_objective_evals=0,
+        local_gradient_evals=0, selection_wall_s=0.0, local_wall_s=0.0,
+    )
+    assert _empirical_best_known_objective(reference, {"candidate": outcome}) == 90.0
+
+
+def test_generated_latex_uses_single_command_backslashes():
+    from experiments.start_method_comparison import STRATEGIES, _latex_report
+
+    summary = []
+    for strategy in STRATEGIES:
+        summary.append({
+            "strategy": strategy,
+            "best_known_hit_rate": 1.0,
+            "median_error_m": 1.0,
+            "rmse_m": 1.1,
+            "p90_error_m": 1.2,
+            "p90_objective_regret": 0.0,
+            "mean_selection_objective_evals": 1.0,
+            "mean_local_solves": 1.0,
+            "mean_local_objective_evals": 2.0,
+            "mean_total_wall_s": 0.01,
+        })
+    paired = [
+        {"strategy_vs_top3": "prescreen_kmeans3", "objective_win_rate": 0.2,
+         "objective_tie_rate": 0.7, "objective_loss_rate": 0.1,
+         "mean_regret_delta": 0.0, "median_error_delta_m": 0.0},
+        {"strategy_vs_top3": "hu_two_step", "objective_win_rate": 0.1,
+         "objective_tie_rate": 0.1, "objective_loss_rate": 0.8,
+         "mean_regret_delta": 1.0, "median_error_delta_m": 1.0},
+    ]
+    meta = {"n_geometries": 1, "n_trials": 1, "n_anchors": 10,
+            "candidate_count": 50, "survivor_count": 30}
+    tex = _latex_report(summary, paired, meta)
+    assert tex.startswith(r"\documentclass")
+    assert not tex.startswith(r"\\documentclass")
+    assert r"\begin{document}" in tex

@@ -116,6 +116,20 @@ def _best(results: Iterable[SolveResult]) -> SolveResult | None:
     return min(good, key=lambda r: r.objective) if good else None
 
 
+def _empirical_best_known_objective(reference: SolveResult, outcomes: dict[str, StrategyOutcome]) -> float:
+    """Best objective actually observed anywhere in the dataset run.
+
+    The independent high-budget reference remains recorded separately.  Calling the
+    minimum over the reference and all tested methods "best-known" avoids the
+    misleading case where a tested method beats the reference but its regret is merely
+    clipped to zero.  This is still empirical and is not a proof of global optimality.
+    """
+    values = [float(reference.objective)]
+    values.extend(float(out.objective) for out in outcomes.values()
+                  if out.converged and np.isfinite(out.objective))
+    return float(min(values))
+
+
 def _solve_three(starts: np.ndarray, z: np.ndarray, anchors: np.ndarray, cfg: SolverConfig, meas: MeasurementConfig) -> tuple[SolveResult | None, list[SolveResult], float]:
     results: list[SolveResult] = []
     t0 = time.perf_counter()
@@ -230,15 +244,18 @@ def _paired(records: list[dict]) -> list[dict]:
                 continue
             base = by[(g, t, "top3")]
             other = by[(g, t, strategy)]
-            d = other["objective_regret"] - base["objective_regret"]
+            # Win/tie/loss must compare the actual attained objectives.  Regret is
+            # clipped at zero against the empirical best-known objective, so using
+            # regret here can turn two genuinely different objectives into a false tie.
+            d_obj = other["winner_objective"] - base["winner_objective"]
             tol = max(other["objective_tolerance"], base["objective_tolerance"])
-            if d < -tol:
+            if d_obj < -tol:
                 wins += 1
-            elif d > tol:
+            elif d_obj > tol:
                 losses += 1
             else:
                 ties += 1
-            diffs_regret.append(d)
+            diffs_regret.append(other["objective_regret"] - base["objective_regret"])
             diffs_error.append(other["position_error_m"] - base["position_error_m"])
         n = wins + ties + losses
         out.append({
@@ -270,44 +287,44 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     by = {r["strategy"]: r for r in summary}
     labels = {"top3": "Prescreen Top-3", "prescreen_kmeans3": "Prescreen + K-means", "hu_two_step": "Hu two-step"}
     lines = [
-        r"\\documentclass[11pt]{article}",
-        r"\\usepackage[margin=1in]{geometry}",
-        r"\\usepackage{booktabs}",
-        r"\\usepackage{siunitx}",
-        r"\\usepackage{hyperref}",
-        r"\\title{Focused Comparison of RSS Localization Start Methods}",
-        r"\\author{BasinLoc experiment report}",
-        r"\\date{}",
-        r"\\begin{document}", r"\\maketitle",
-        r"\\section{Question}",
+        r"\documentclass[11pt]{article}",
+        r"\usepackage[margin=1in]{geometry}",
+        r"\usepackage{booktabs}",
+        r"\usepackage{siunitx}",
+        r"\usepackage{hyperref}",
+        r"\title{Focused Comparison of RSS Localization Start Methods}",
+        r"\author{BasinLoc experiment report}",
+        r"\date{}",
+        r"\begin{document}", r"\maketitle",
+        r"\section{Question}",
         "Under the known-channel RSS model, does K-means add value beyond objective prescreening, and how do both compare with the two-step estimator of Hu et al. (2025)?",
-        r"\\section{Design}",
+        r"\section{Design}",
         f"The study uses {meta['n_geometries']} geometries, {meta['n_trials']} noise realizations per geometry, {meta['n_anchors']} anchors, and a three-IPOPT-solve budget for both multistart methods. Candidate selection uses {meta['candidate_count']} Latin-hypercube points and keeps {meta['survivor_count']} after objective prescreening. The Hu method is a standalone estimator and therefore uses no IPOPT solves.",
-        r"\\section{Results}",
-        r"\\begin{table}[h]\\centering",
-        r"\\caption{Accuracy and best-known objective recovery.}",
-        r"\\begin{tabular}{lrrrrr}\\toprule",
-        r"Method & Hit rate & Median error (m) & RMSE (m) & P90 error (m) & P90 regret \\\\ \\midrule",
+        r"\section{Results}",
+        r"\begin{table}[h]\centering",
+        r"\caption{Accuracy and empirical best-known objective recovery.}",
+        r"\begin{tabular}{lrrrrr}\toprule",
+        r"Method & Hit rate & Median error (m) & RMSE (m) & P90 error (m) & P90 regret \\ \midrule",
     ]
-    for s in STRATEGIES:
-        r = by[s]
-        lines.append(f"{labels[s]} & {_pct(r['best_known_hit_rate'])} & {r['median_error_m']:.2f} & {r['rmse_m']:.2f} & {r['p90_error_m']:.2f} & {r['p90_objective_regret']:.3g} \\\\")
-    lines += [r"\\bottomrule\\end{tabular}\\end{table}",
-              r"\\begin{table}[h]\\centering", r"\\caption{Paired comparison against prescreen Top-3.}",
-              r"\\begin{tabular}{lrrrrr}\\toprule", r"Method & Win & Tie & Loss & Mean regret delta & Median error delta (m) \\\\ \\midrule"]
-    for r in paired:
-        lines.append(f"{labels[r['strategy_vs_top3']]} & {_pct(r['objective_win_rate'])} & {_pct(r['objective_tie_rate'])} & {_pct(r['objective_loss_rate'])} & {r['mean_regret_delta']:.3g} & {r['median_error_delta_m']:.2f} \\\\")
-    lines += [r"\\bottomrule\\end{tabular}\\end{table}",
-              r"\\begin{table}[h]\\centering", r"\\caption{Mean computational cost per dataset.}",
-              r"\\begin{tabular}{lrrrr}\\toprule", r"Method & Selection evals & IPOPT solves & IPOPT objective evals & Wall time (s) \\\\ \\midrule"]
-    for s in STRATEGIES:
-        r = by[s]
-        lines.append(f"{labels[s]} & {r['mean_selection_objective_evals']:.1f} & {r['mean_local_solves']:.1f} & {r['mean_local_objective_evals']:.1f} & {r['mean_total_wall_s']:.4f} \\\\")
+    for strategy in STRATEGIES:
+        row = by[strategy]
+        lines.append(f"{labels[strategy]} & {_pct(row['best_known_hit_rate'])} & {row['median_error_m']:.2f} & {row['rmse_m']:.2f} & {row['p90_error_m']:.2f} & {row['p90_objective_regret']:.3g} \\\\")
+    lines += [r"\bottomrule\end{tabular}\end{table}",
+              r"\begin{table}[h]\centering", r"\caption{Paired comparison against prescreen Top-3. Win/tie/loss uses the attained objective directly.}",
+              r"\begin{tabular}{lrrrrr}\toprule", r"Method & Win & Tie & Loss & Mean regret delta & Median error delta (m) \\ \midrule"]
+    for row in paired:
+        lines.append(f"{labels[row['strategy_vs_top3']]} & {_pct(row['objective_win_rate'])} & {_pct(row['objective_tie_rate'])} & {_pct(row['objective_loss_rate'])} & {row['mean_regret_delta']:.3g} & {row['median_error_delta_m']:.2f} \\\\")
+    lines += [r"\bottomrule\end{tabular}\end{table}",
+              r"\begin{table}[h]\centering", r"\caption{Mean computational cost per dataset.}",
+              r"\begin{tabular}{lrrrr}\toprule", r"Method & Selection evals & IPOPT solves & IPOPT objective evals & Wall time (s) \\ \midrule"]
+    for strategy in STRATEGIES:
+        row = by[strategy]
+        lines.append(f"{labels[strategy]} & {row['mean_selection_objective_evals']:.1f} & {row['mean_local_solves']:.1f} & {row['mean_local_objective_evals']:.1f} & {row['mean_total_wall_s']:.4f} \\\\")
     lines += [
-        r"\\bottomrule\\end{tabular}\\end{table}",
-        r"\\section{Interpretation guardrails}",
-        r"The best-known solution is an empirical high-budget reference, not a proof of global optimality. The two multistart methods have equal local-solve budgets and differ only in how the three starts are selected after the same prescreen. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
-        r"\\end{document}", ""
+        r"\bottomrule\end{tabular}\end{table}",
+        r"\section{Interpretation guardrails}",
+        r"The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. The two multistart methods have equal local-solve budgets and differ only in how the three starts are selected after the same prescreen. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
+        r"\end{document}", ""
     ]
     return "\n".join(lines)
 
@@ -343,22 +360,24 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
             reference = _best(ref_results)
             if reference is None:
                 raise RuntimeError(f"reference failed for geometry={g}, trial={trial}")
-            tol = 1e-6 * (1.0 + abs(reference.objective))
-
             outcomes = {
                 "top3": _run_top3(cand, prescreen_wall, z, anchors, cfg, meas),
                 "prescreen_kmeans3": _run_kmeans(cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)),
                 "hu_two_step": _run_hu(z, anchors, meas),
             }
+            best_known = _empirical_best_known_objective(reference, outcomes)
+            tol = 1e-6 * (1.0 + abs(best_known))
             for strategy, out in outcomes.items():
-                regret = max(0.0, float(out.objective - reference.objective)) if np.isfinite(out.objective) else np.inf
+                regret = max(0.0, float(out.objective - best_known)) if np.isfinite(out.objective) else np.inf
                 records.append({
                     "geometry": g, "trial": trial, "dataset_seed": dataset_seed,
                     "strategy": strategy, "converged": bool(out.converged),
                     "position_error_m": float(np.linalg.norm(out.position - target)) if out.converged else np.inf,
-                    "winner_objective": float(out.objective), "best_known_objective": float(reference.objective),
+                    "winner_objective": float(out.objective),
+                    "independent_reference_objective": float(reference.objective),
+                    "best_known_objective": float(best_known),
                     "objective_regret": float(regret), "objective_tolerance": float(tol),
-                    "success_best_known": bool(out.converged and out.objective <= reference.objective + tol),
+                    "success_best_known": bool(out.converged and out.objective <= best_known + tol),
                     "selection_objective_evals": out.selection_objective_evals,
                     "local_solves": out.local_solves,
                     "local_objective_evals": out.local_objective_evals,
@@ -376,7 +395,7 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
         "measurement": asdict(meas.rssi),
         "environment": {"python": sys.version.split()[0], "platform": platform.platform(), **_git_metadata()},
         "elapsed_seconds": time.perf_counter() - started,
-        "reference_note": "independent high-budget best-known objective; not a global-optimality proof",
+        "reference_note": "independent high-budget reference recorded separately; empirical best-known is the minimum objective observed across the reference and tested methods, not a global-optimality proof",
     }
     return {"meta": meta, "summary": summary, "paired_vs_top3": paired, "records": records}
 
