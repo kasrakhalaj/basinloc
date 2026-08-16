@@ -28,7 +28,7 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 
 ## Paper-to-code mapping
 
-- paper multi-source RSS model -> `simulate_scene`
+- paper multi-source RSS model -> `simulate_scene` / paired-sweep builder `scene_from_latents`
 - paper localization dictionary -> `localization_dictionary`
 - relaxed sparse recovery objective (paper Eq. 22) -> `sparse_recovery_fista`
 - adaptive candidate threshold (paper Eq. 23) -> `adaptive_candidate_mask`
@@ -62,6 +62,25 @@ paper's figures.
 4. repeated SDU dictionary updates should improve and then eventually saturate; the iteration sweep is kept as separate 2, 4, 6, and 8 dB shadow-fading curves rather than averaging those conditions together.
 
 It also reports whether SDU improves on the one-pass SR-ML baseline.
+
+## Paired one-factor-at-a-time design
+
+The validation sweeps are explicitly paired within each Monte-Carlo trial so that a
+trend is not confounded with a completely new random scene:
+
+- shadow-sigma values reuse the same sensor/source geometry, source powers, and the
+  same standard-normal link-shadow samples; changing sigma only rescales those samples;
+- sensor-count values use nested prefixes of one maximum-size sensor realization;
+- source-count values use nested prefixes of one maximum-size source/power realization;
+- SDU iteration counts reuse the **exact same observations and K-means RNG seed**.
+
+The last rule gives a useful regression invariant: `sparse_kmeans` and one-pass `sr_ml`
+must be numerically identical across all iteration-count values within the same trial.
+The experiment writes this as `pairing_checks` in the JSON output.
+
+The reported trend-direction flag is intentionally descriptive
+(`observed_direction_matches_expected`); a quick one-trial run is a smoke test and is
+not treated as statistical confirmation of the paper.
 
 Quick smoke test:
 

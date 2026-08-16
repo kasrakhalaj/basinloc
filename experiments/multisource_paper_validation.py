@@ -28,10 +28,12 @@ if str(ROOT) not in sys.path:
 
 from src.multisource import (
     MultiSourceConfig,
+    MultiSourceScene,
     estimate_multisource,
     matched_position_errors,
     relative_rmse,
-    simulate_scene,
+    sample_scene_latents,
+    scene_from_latents,
 )
 
 PAPER_URL = "https://arxiv.org/abs/2110.10435"
@@ -52,12 +54,29 @@ def _seed(*parts: int) -> int:
     return int(ss.generate_state(1, dtype=np.uint32)[0])
 
 
-def _one_trial(cfg: MultiSourceConfig, seed: int, sdu_iterations: int = 7) -> dict:
-    rng = np.random.default_rng(seed)
-    scene = simulate_scene(cfg, rng)
-    rough = estimate_multisource(scene.observed_rss_linear, scene.sensors, cfg, iterations=1, seed=seed, refine=False)
-    srml = estimate_multisource(scene.observed_rss_linear, scene.sensors, cfg, iterations=1, seed=seed, refine=True)
-    sdu = estimate_multisource(scene.observed_rss_linear, scene.sensors, cfg, iterations=sdu_iterations, seed=seed, refine=True)
+def _one_scene_trial(
+    cfg: MultiSourceConfig,
+    scene: MultiSourceScene,
+    algorithm_seed: int,
+    sdu_iterations: int = 7,
+) -> dict:
+    """Evaluate all methods on one fixed observed scene.
+
+    The scene and algorithm seed are supplied separately so a paired sweep can keep
+    the data fixed while changing only the intended experimental factor.
+    """
+    rough = estimate_multisource(
+        scene.observed_rss_linear, scene.sensors, cfg,
+        iterations=1, seed=algorithm_seed, refine=False
+    )
+    srml = estimate_multisource(
+        scene.observed_rss_linear, scene.sensors, cfg,
+        iterations=1, seed=algorithm_seed, refine=True
+    )
+    sdu = estimate_multisource(
+        scene.observed_rss_linear, scene.sensors, cfg,
+        iterations=sdu_iterations, seed=algorithm_seed, refine=True
+    )
     rows = {}
     for name, est in (("sparse_kmeans", rough), ("sr_ml", srml), ("sdu", sdu)):
         errors = matched_position_errors(scene.sources, est.positions)
@@ -73,12 +92,42 @@ def _one_trial(cfg: MultiSourceConfig, seed: int, sdu_iterations: int = 7) -> di
     return rows
 
 
-def _run_setting(kind: str, value: float, cfg: MultiSourceConfig, trials: int, iterations: int = 7) -> list[dict]:
+def _run_paired_sweep(
+    kind: str,
+    settings: list[tuple[float, MultiSourceConfig, int]],
+    trials: int,
+) -> list[dict]:
+    """Run one-factor-at-a-time settings on shared latent scenes.
+
+    For each trial, all values in a sweep are generated from the same latent sensor
+    coordinates, source coordinates, powers, and N(0,1) shadow samples.  This gives
+    nested sensor/source subsets and exact scene reuse for the SDU-iteration sweep.
+    The K-means RNG seed is also shared across values in the same trial.
+    """
+    if not settings:
+        return []
+    max_sensors = max(cfg.n_sensors for _, cfg, _ in settings)
+    max_sources = max(cfg.n_sources for _, cfg, _ in settings)
     records: list[dict] = []
     for t in range(trials):
-        result = _one_trial(cfg, _seed(SWEEP_CODES[kind], int(round(value * 100)), t), iterations)
-        for method, metrics in result.items():
-            records.append({"sweep": kind, "value": value, "trial": t, "method": method, **metrics})
+        scene_seed = _seed(SWEEP_CODES[kind], 10_001, t)
+        algorithm_seed = _seed(SWEEP_CODES[kind], 20_003, t)
+        latents = sample_scene_latents(
+            max_sensors, max_sources, np.random.default_rng(scene_seed)
+        )
+        for value, cfg, iterations in settings:
+            scene = scene_from_latents(cfg, latents)
+            result = _one_scene_trial(cfg, scene, algorithm_seed, iterations)
+            for method, metrics in result.items():
+                records.append({
+                    "sweep": kind,
+                    "value": value,
+                    "trial": t,
+                    "scene_seed": scene_seed,
+                    "algorithm_seed": algorithm_seed,
+                    "method": method,
+                    **metrics,
+                })
     return records
 
 
@@ -112,7 +161,14 @@ def _trend(summary: list[dict], sweep: str, expected: str) -> dict:
     x, y = _method_series(summary, sweep, "sdu")
     rho, p = spearmanr(x, y)
     ok = bool(rho > 0) if expected == "increase" else bool(rho < 0)
-    return {"sweep": sweep, "expected": expected, "spearman_rho": float(rho), "p_value": float(p), "direction_matches_paper": ok}
+    return {
+        "sweep": sweep,
+        "expected": expected,
+        "spearman_rho": float(rho),
+        "p_value": float(p),
+        "observed_direction_matches_expected": ok,
+        "interpretation": "descriptive trend check; statistical evidence depends on trial count",
+    }
 
 
 def _sdu_vs_srml(summary: list[dict], sweep: str) -> dict:
@@ -124,6 +180,32 @@ def _sdu_vs_srml(summary: list[dict], sweep: str) -> dict:
         "mean_rrmse_improvement_srml_minus_sdu": float(np.mean(improvements)),
         "sdu_better_on_fraction_of_settings": float(np.mean(np.asarray(improvements) > 0)),
     }
+
+
+def _iteration_pairing_checks(records: list[dict]) -> list[dict]:
+    """Verify iteration sweeps keep non-SDU baselines exactly paired."""
+    out: list[dict] = []
+    for sigma in (2, 4, 6, 8):
+        sweep = f"sdu_iterations_sigma{sigma}"
+        rr = [r for r in records if r["sweep"] == sweep]
+        for method in ("sparse_kmeans", "sr_ml"):
+            max_spread_rrmse = 0.0
+            max_spread_rmse_m = 0.0
+            for trial in sorted({r["trial"] for r in rr}):
+                vals = [r for r in rr if r["trial"] == trial and r["method"] == method]
+                rrmse = np.asarray([r["rrmse"] for r in vals], dtype=float)
+                rmse_m = np.asarray([r["rmse_m"] for r in vals], dtype=float)
+                if len(rrmse):
+                    max_spread_rrmse = max(max_spread_rrmse, float(np.ptp(rrmse)))
+                    max_spread_rmse_m = max(max_spread_rmse_m, float(np.ptp(rmse_m)))
+            out.append({
+                "sweep": sweep,
+                "method": method,
+                "max_within_trial_rrmse_spread_across_I": max_spread_rrmse,
+                "max_within_trial_rmse_m_spread_across_I": max_spread_rmse_m,
+                "paired_baseline_invariant": bool(max_spread_rrmse <= 1e-15 and max_spread_rmse_m <= 1e-9),
+            })
+    return out
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
@@ -143,29 +225,42 @@ def run(trials: int, *, quick: bool = False) -> dict:
     started = time.perf_counter()
 
     # Fig. 4-type sweep: M=90, N=441, K=3, sigma=2..10 dB.
+    # All sigma values share geometry, powers, and the same standard-normal
+    # shadow samples within a trial; only the sigma multiplier changes.
+    shadow_settings = []
     for sigma in (2, 4, 6, 8, 10):
         print(f"shadow sigma={sigma} dB")
-        records += _run_setting("shadow_sigma_db", sigma, replace(base, shadow_sigma_db=float(sigma)), trials)
+        shadow_settings.append((float(sigma), replace(base, shadow_sigma_db=float(sigma)), 7))
+    records += _run_paired_sweep("shadow_sigma_db", shadow_settings, trials)
 
     # Fig. 6-type sweep: sigma=4, K=3, N=441, M=60..140.
+    # Sensor sets are nested prefixes of one 140-sensor latent realization.
+    sensor_settings = []
     for M in (60, 80, 100, 120, 140):
         print(f"sensors M={M}")
-        records += _run_setting("n_sensors", M, replace(base, shadow_sigma_db=4.0, n_sensors=M), trials)
+        sensor_settings.append((float(M), replace(base, shadow_sigma_db=4.0, n_sensors=M), 7))
+    records += _run_paired_sweep("n_sensors", sensor_settings, trials)
 
     # Fig. 8-type sweep: sigma=4, M=90, N=441, K=2..6.
+    # Source positions/powers are nested prefixes of one six-source realization.
+    source_settings = []
     for K in (2, 3, 4, 5, 6):
         print(f"sources K={K}")
-        records += _run_setting("n_sources", K, replace(base, shadow_sigma_db=4.0, n_sensors=90, n_sources=K), trials)
+        source_settings.append((float(K), replace(base, shadow_sigma_db=4.0, n_sensors=90, n_sources=K), 7))
+    records += _run_paired_sweep("n_sources", source_settings, trials)
 
-    # Fig. 9-type sweep: M=120, N=121, K=3; vary SDU iterations for the
-    # four shadow-fading curves used by the paper. Keeping the curves separate in
-    # the output avoids silently averaging away the sigma dependence.
+    # Fig. 9-type sweep: M=120, N=121, K=3. For a fixed sigma/trial, every
+    # iteration count uses the *exact same observed scene* and K-means seed.
+    # Therefore sparse_kmeans and SR-ML must be identical across I by construction;
+    # only the number of SDU dictionary-update iterations is allowed to change.
     for sigma in (2, 4, 6, 8):
         iter_cfg = replace(base, shadow_sigma_db=float(sigma), n_sensors=120, n_sources=3, grid_points=121)
         sweep = f"sdu_iterations_sigma{sigma}"
+        iter_settings = []
         for I in (1, 3, 5, 7, 9):
             print(f"SDU iterations I={I}, sigma={sigma} dB")
-            records += _run_setting(sweep, I, iter_cfg, trials, iterations=I)
+            iter_settings.append((float(I), iter_cfg, I))
+        records += _run_paired_sweep(sweep, iter_settings, trials)
 
     summary = _summary(records)
     checks = [
@@ -185,10 +280,12 @@ def run(trials: int, *, quick: bool = False) -> dict:
             "quick_mode": bool(quick),
             "paper_trials": 5000,
             "implementation_note": "Structural reproduction: paper BCS sparse recovery is replaced by non-negative FISTA for Eq. (22); weighted K-means centers, F-W ML, and SDU logic follow the paper.",
+            "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
             "elapsed_seconds": time.perf_counter() - started,
         },
         "summary": summary,
         "paper_alignment_checks": checks,
+        "pairing_checks": _iteration_pairing_checks(records),
         "records": records,
     }
 
@@ -205,7 +302,12 @@ def main() -> None:
     (args.out_dir / "multisource_paper_validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     _write_csv(args.out_dir / "multisource_paper_summary.csv", result["summary"])
     _write_csv(args.out_dir / "multisource_paper_records.csv", result["records"])
-    print(json.dumps({"meta": result["meta"], "summary": result["summary"], "paper_alignment_checks": result["paper_alignment_checks"]}, indent=2))
+    print(json.dumps({
+        "meta": result["meta"],
+        "summary": result["summary"],
+        "paper_alignment_checks": result["paper_alignment_checks"],
+        "pairing_checks": result["pairing_checks"],
+    }, indent=2))
     print(f"Wrote paper-validation study to {args.out_dir}")
 
 

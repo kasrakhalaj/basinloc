@@ -94,6 +94,76 @@ class MultiSourceEstimate:
     sparse_centers: np.ndarray
 
 
+@dataclass(frozen=True)
+class MultiSourceLatents:
+    """Shared latent randomness for paired multi-source sweeps.
+
+    Unit-square sensor/source coordinates and unit-interval source powers are sliced
+    to the requested configuration. ``shadow_standard_normal`` stores N(0,1)
+    link samples so changing ``shadow_sigma_db`` rescales the *same* shadow
+    realization instead of drawing a new scene.
+    """
+
+    sensor_unit_xy: np.ndarray
+    source_unit_xy: np.ndarray
+    power_unit: np.ndarray
+    shadow_standard_normal: np.ndarray
+
+
+def sample_scene_latents(
+    max_sensors: int,
+    max_sources: int,
+    rng: np.random.Generator,
+) -> MultiSourceLatents:
+    if max_sensors <= 0 or max_sources <= 0:
+        raise ValueError("max_sensors and max_sources must be positive")
+    return MultiSourceLatents(
+        sensor_unit_xy=rng.uniform(0.0, 1.0, size=(max_sensors, 2)),
+        source_unit_xy=rng.uniform(0.0, 1.0, size=(max_sources, 2)),
+        power_unit=rng.uniform(0.0, 1.0, size=max_sources),
+        shadow_standard_normal=rng.normal(0.0, 1.0, size=(max_sensors, max_sources)),
+    )
+
+
+def scene_from_latents(cfg: MultiSourceConfig, latents: MultiSourceLatents) -> MultiSourceScene:
+    """Build a scene from shared latent randomness for paired comparisons.
+
+    This lets parameter sweeps change one intended factor while preserving the
+    underlying realization as far as dimensions permit:
+
+    * shadow-sigma sweeps reuse identical geometry, powers, and standard-normal
+      shadow samples;
+    * sensor-count sweeps use nested sensor subsets;
+    * source-count sweeps use nested source/power subsets;
+    * iteration sweeps can reuse the exact same observations.
+    """
+    su = np.asarray(latents.sensor_unit_xy, dtype=float)
+    tu = np.asarray(latents.source_unit_xy, dtype=float)
+    pu = np.asarray(latents.power_unit, dtype=float).reshape(-1)
+    zz = np.asarray(latents.shadow_standard_normal, dtype=float)
+    if su.ndim != 2 or su.shape[1] != 2 or len(su) < cfg.n_sensors:
+        raise ValueError("latents do not contain enough sensor coordinates")
+    if tu.ndim != 2 or tu.shape[1] != 2 or len(tu) < cfg.n_sources:
+        raise ValueError("latents do not contain enough source coordinates")
+    if len(pu) < cfg.n_sources:
+        raise ValueError("latents do not contain enough source powers")
+    if zz.ndim != 2 or zz.shape[0] < cfg.n_sensors or zz.shape[1] < cfg.n_sources:
+        raise ValueError("latents do not contain enough shadow samples")
+
+    sensors = su[: cfg.n_sensors].copy()
+    sensors[:, 0] *= cfg.roi_width_m
+    sensors[:, 1] *= cfg.roi_height_m
+    sources = tu[: cfg.n_sources].copy()
+    sources[:, 0] *= cfg.roi_width_m
+    sources[:, 1] *= cfg.roi_height_m
+    powers = cfg.power_low_mw + (cfg.power_high_mw - cfg.power_low_mw) * pu[: cfg.n_sources]
+    d = np.maximum(_pairwise_distances(sensors, sources), 1.0)
+    shadow_db = cfg.shadow_sigma_db * zz[: cfg.n_sensors, : cfg.n_sources]
+    contributions = powers[None, :] * d ** (-cfg.path_loss_exponent) * 10.0 ** (shadow_db / 10.0)
+    observed = contributions.sum(axis=1)
+    return MultiSourceScene(sensors, sources, powers.copy(), observed)
+
+
 def regular_grid(cfg: MultiSourceConfig) -> np.ndarray:
     side = int(round(np.sqrt(cfg.grid_points)))
     xs = np.linspace(0.0, cfg.roi_width_m, side)

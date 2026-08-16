@@ -40,7 +40,10 @@ Localization with Unknown Log-normal Shadow Fading”:
 
 This is a **structural reproduction**, not an exact numerical reproduction: the paper
 uses Bayesian Compressive Sensing (BCS), while this branch uses non-negative FISTA for
-the relaxed L1 sparse-recovery step. See `docs/MULTISOURCE_PAPER_MODE.md`.
+the relaxed L1 sparse-recovery step. Parameter sweeps use paired latent scenes so the
+intended factor changes without silently replacing the entire random geometry; in
+particular, SDU-iteration sweeps reuse the exact same data and algorithm seed. See
+`docs/MULTISOURCE_PAPER_MODE.md`.
 
 ## Install
 

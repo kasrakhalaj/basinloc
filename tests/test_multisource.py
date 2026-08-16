@@ -10,6 +10,8 @@ from src.multisource import (
     fenton_wilkinson_objective,
     fenton_wilkinson_terms,
     regular_grid,
+    sample_scene_latents,
+    scene_from_latents,
     simulate_scene,
     sparse_recovery_fista,
     weighted_cluster_centers,
@@ -107,3 +109,35 @@ def test_regular_grid_has_requested_size_and_roi_bounds():
     assert grid.shape == (121, 2)
     assert np.all(grid[:, 0] >= 0.0) and np.all(grid[:, 0] <= cfg.roi_width_m)
     assert np.all(grid[:, 1] >= 0.0) and np.all(grid[:, 1] <= cfg.roi_height_m)
+
+
+def test_paired_latents_reuse_geometry_and_standard_shadow_across_sigma():
+    latents = sample_scene_latents(40, 4, np.random.default_rng(1234))
+    low = MultiSourceConfig(n_sensors=30, n_sources=3, grid_points=49, shadow_sigma_db=2.0)
+    high = MultiSourceConfig(n_sensors=30, n_sources=3, grid_points=49, shadow_sigma_db=8.0)
+    a = scene_from_latents(low, latents)
+    b = scene_from_latents(high, latents)
+    np.testing.assert_allclose(a.sensors, b.sensors)
+    np.testing.assert_allclose(a.sources, b.sources)
+    np.testing.assert_allclose(a.powers_mw, b.powers_mw)
+    assert not np.allclose(a.observed_rss_linear, b.observed_rss_linear)
+
+
+def test_paired_latents_make_sensor_and_source_sweeps_nested():
+    latents = sample_scene_latents(50, 5, np.random.default_rng(4321))
+    m30 = MultiSourceConfig(n_sensors=30, n_sources=3, grid_points=49, shadow_sigma_db=4.0)
+    m40 = MultiSourceConfig(n_sensors=40, n_sources=3, grid_points=49, shadow_sigma_db=4.0)
+    k2 = MultiSourceConfig(n_sensors=30, n_sources=2, grid_points=49, shadow_sigma_db=4.0)
+    k4 = MultiSourceConfig(n_sensors=30, n_sources=4, grid_points=49, shadow_sigma_db=4.0)
+
+    s30 = scene_from_latents(m30, latents)
+    s40 = scene_from_latents(m40, latents)
+    np.testing.assert_allclose(s30.sensors, s40.sensors[:30])
+    np.testing.assert_allclose(s30.sources, s40.sources)
+    np.testing.assert_allclose(s30.powers_mw, s40.powers_mw)
+
+    two = scene_from_latents(k2, latents)
+    four = scene_from_latents(k4, latents)
+    np.testing.assert_allclose(two.sensors, four.sensors)
+    np.testing.assert_allclose(two.sources, four.sources[:2])
+    np.testing.assert_allclose(two.powers_mw, four.powers_mw[:2])
