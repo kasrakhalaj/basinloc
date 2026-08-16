@@ -124,17 +124,14 @@ run a separate focused replication:
 python experiments/geometry_focused_study.py
 ```
 
-It uses **20 fresh geometries x 100 noise realizations** and only the three equal-budget
+It uses **100 fresh geometries x 100 stochastic trials** (10,000 datasets total) and only the three equal-budget
 multistart rows: `top3`, `prescreen_kmeans3`, and `prescreen_kmeans_centroid3`. The
-seed is deliberately different from the 18-geometry headline study, so this is not
-mostly a rerun of the same anchor layouts. The prespecified diagnostic of interest is
+seed is deliberately different from both the 18-geometry headline study and the earlier
+20-geometry pilot, so all 100 anchor/target layouts are fresh. The prespecified diagnostic of interest is
 the association between `max_dist_m` (target-to-farthest-anchor distance) and the
-K-means non-tie rate versus Top-3. The 100 noise realizations make each geometry-specific
-non-tie rate much more stable, but the independent geometry sample size is still 20,
-so this remains a focused replication/diagnostic rather than a validated geometry-aware
-policy study.
+K-means non-tie rate versus Top-3. Each trial redraws both RSS noise and the 50-point LHS candidate cloud, so the measured non-tie rate averages over the full randomized start-selection mechanism rather than noise alone. The 100 trials make each geometry-specific non-tie rate stable, while the independent geometry sample size is now 100. This is the large replication used to decide whether the earlier geometry association is reproducible.
 
-Outputs are written under `results/geometry_focus/`.
+Outputs are written under `results/geometry_focus_100x100/` so the earlier 20x100 pilot outputs are preserved.
 
 ## Run order
 

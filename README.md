@@ -55,13 +55,13 @@ After the run, an optional anchor-geometry diagnostic can be generated without r
 python experiments/analyze_geometry_effects.py
 ```
 
-For the fresh-geometry follow-up (20 new geometries x 100 noise trials, clustering rows only):
+For the fresh-geometry follow-up (100 new geometries x 100 stochastic trials, clustering rows only):
 
 ```powershell
 python experiments/geometry_focused_study.py
 ```
 
-This follow-up uses a different seed from the headline experiment so the 20 geometries are a fresh sample.
+This follow-up uses a new seed, so all 100 geometries are fresh relative to both the headline study and the earlier 20-geometry pilot. Each trial redraws both RSS noise and the 50-point LHS candidate cloud, giving 10,000 datasets total. Outputs go to `results/geometry_focus_100x100/` so the 20x100 pilot is not overwritten.
 
 Generated files go to `results/` (ignored by Git until a final snapshot is selected):
 

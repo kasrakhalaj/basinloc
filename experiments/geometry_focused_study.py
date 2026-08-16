@@ -2,18 +2,21 @@
 
 This is intentionally narrower than the headline study:
 
-* 20 independently generated anchor/target geometries,
-* 100 RSS noise realizations per geometry,
+* 100 independently generated anchor/target geometries,
+* 100 stochastic trials per geometry (fresh RSS noise and a fresh LHS candidate cloud),
 * only three equal-budget multistart policies:
   ``top3``, ``prescreen_kmeans3``, and ``prescreen_kmeans_centroid3``.
 
 The seed is deliberately different from the headline 18-geometry experiment so the
-20 geometries are a fresh sample rather than mostly reusing the previous ones.
-The primary diagnostic of interest is the association between ``max_dist_m``
+100 geometries are a fresh sample relative to both the headline study and the earlier
+20-geometry pilot, rather than reusing those layouts.  The
+primary diagnostic of interest is the association between ``max_dist_m``
 (target-to-farthest-anchor distance) and the K-means non-tie rate versus Top-3.
-With 20 geometries, the independent geometry sample is still modest; using 100 noise
-realizations per geometry gives a much more stable estimate of each geometry's non-tie
-rate, but it does not turn those 2,000 datasets into 2,000 independent geometries.
+Each trial redraws both RSS noise and the 50-point Latin-hypercube candidate cloud; this
+estimates the policy difference probability over the experiment's full stochastic
+mechanism, not over measurement noise alone.  The independent sample size for geometry
+inference is therefore 100, while the 100 trials per geometry stabilize each geometry's
+non-tie-rate estimate.
 """
 from __future__ import annotations
 
@@ -31,7 +34,9 @@ from experiments.start_method_comparison import StudyConfig, _write_csv, run
 
 
 STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_centroid3")
-FRESH_GEOMETRY_SEED = 184_101
+FRESH_GEOMETRY_SEED = 284_101
+DEFAULT_N_GEOMETRIES = 100
+DEFAULT_N_TRIALS = 100
 
 
 def _primary_associations(diagnostic: dict) -> list[dict]:
@@ -50,18 +55,28 @@ def main() -> None:
     ap.add_argument(
         "--out-dir",
         type=Path,
-        default=ROOT / "results" / "geometry_focus",
+        default=ROOT / "results" / "geometry_focus_100x100",
     )
+    ap.add_argument("--n-geometries", type=int, default=DEFAULT_N_GEOMETRIES)
+    ap.add_argument("--n-trials", type=int, default=DEFAULT_N_TRIALS)
     args = ap.parse_args()
 
     config = StudyConfig(
-        n_geometries=20,
-        n_trials=100,
+        n_geometries=args.n_geometries,
+        n_trials=args.n_trials,
         reference_solve_budget=30,
         seed=FRESH_GEOMETRY_SEED,
     )
+    n_datasets = config.n_geometries * config.n_trials
+    local_solves_per_dataset = config.reference_solve_budget + 3 * len(STRATEGIES)
+    print(
+        f"Focused geometry replication: {config.n_geometries} geometries x "
+        f"{config.n_trials} stochastic trials = {n_datasets} datasets; "
+        f"about {n_datasets * local_solves_per_dataset:,} IPOPT solves including "
+        "the high-budget reference."
+    )
     result = run(config, strategies=STRATEGIES)
-    result["meta"]["study_variant"] = "fresh-geometry focused replication"
+    result["meta"]["study_variant"] = "100x100 fresh-geometry replication"
     result["meta"]["primary_geometry_hypothesis"] = (
         "max_dist_m is associated with the probability that a K-means start policy "
         "is non-tied with objective-prescreen Top-3"

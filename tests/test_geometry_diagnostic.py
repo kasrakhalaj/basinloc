@@ -63,3 +63,19 @@ def test_headline_guardrail_reports_actual_geometry_count():
     out = _headline(rows, [])
     assert out["n_geometries"] == 20
     assert "20 geometries" in out["guardrail"]
+
+
+def test_geometry_focus_large_replication_defaults():
+    from experiments.geometry_focused_study import (
+        DEFAULT_N_GEOMETRIES,
+        DEFAULT_N_TRIALS,
+        STRATEGIES,
+    )
+
+    assert DEFAULT_N_GEOMETRIES == 100
+    assert DEFAULT_N_TRIALS == 100
+    assert STRATEGIES == (
+        "top3",
+        "prescreen_kmeans3",
+        "prescreen_kmeans_centroid3",
+    )
