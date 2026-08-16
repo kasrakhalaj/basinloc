@@ -55,6 +55,14 @@ After the run, an optional anchor-geometry diagnostic can be generated without r
 python experiments/analyze_geometry_effects.py
 ```
 
+For the fresh-geometry follow-up (20 new geometries x 5 noise trials, clustering rows only):
+
+```powershell
+python experiments/geometry_focused_study.py
+```
+
+This follow-up uses a different seed from the headline experiment so the 20 geometries are a fresh sample.
+
 Generated files go to `results/` (ignored by Git until a final snapshot is selected):
 
 - `start_method_summary.csv`

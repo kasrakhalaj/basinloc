@@ -115,6 +115,25 @@ The association analysis is explicitly exploratory. With only 18 geometries and
 sparse non-ties it can motivate a later geometry-aware policy, but it is not evidence
 that anchor geometry *causes* clustering to win or lose.
 
+## Fresh-geometry focused follow-up
+
+To probe the exploratory anchor-geometry signal without expanding the headline claim,
+run a separate focused replication:
+
+```powershell
+python experiments/geometry_focused_study.py
+```
+
+It uses **20 fresh geometries x 5 noise realizations** and only the three equal-budget
+multistart rows: `top3`, `prescreen_kmeans3`, and `prescreen_kmeans_centroid3`. The
+seed is deliberately different from the 18-geometry headline study, so this is not
+mostly a rerun of the same anchor layouts. The prespecified diagnostic of interest is
+the association between `max_dist_m` (target-to-farthest-anchor distance) and the
+K-means non-tie rate versus Top-3. With only 20 geometries this remains a focused
+replication/diagnostic rather than a validated geometry-aware policy study.
+
+Outputs are written under `results/geometry_focus/`.
+
 ## Run order
 
 Quick smoke test:

@@ -162,3 +162,18 @@ def test_centroid_strategy_passes_literal_centroids_to_local_solver(monkeypatch)
     assert out.converged
     assert out.local_solves == 3
     assert out.silhouette == 0.5
+
+
+def test_paired_can_run_focused_strategy_subset():
+    from experiments.start_method_comparison import _paired
+
+    common = {"geometry": 0, "trial": 0, "objective_regret": 0.0,
+              "objective_tolerance": 1e-6, "position_error_m": 1.0}
+    records = [
+        {**common, "strategy": "top3", "winner_objective": 10.0},
+        {**common, "strategy": "prescreen_kmeans3", "winner_objective": 9.0},
+    ]
+    rows = _paired(records, strategies=("top3", "prescreen_kmeans3"))
+    assert len(rows) == 1
+    assert rows[0]["strategy_vs_top3"] == "prescreen_kmeans3"
+    assert rows[0]["objective_win_rate"] == 1.0

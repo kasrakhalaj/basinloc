@@ -297,8 +297,8 @@ def _headline(geometry_rows: list[dict], associations: list[dict]) -> dict:
         "kmeans_centroid_any_non_tie_geometries": rare("kmeans_centroid"),
         "strongest_exploratory_associations_by_abs_rho": ranked[:8],
         "guardrail": (
-            "Exploratory geometry diagnostic only. The default study has 18 geometries "
-            "and rare non-ties, so these associations do not establish causality or a "
+            f"Exploratory geometry diagnostic only. This analysis has {len(geometry_rows)} geometries "
+            "and sparse non-ties, so these associations do not establish causality or a "
             "validated geometry-aware policy."
         ),
     }

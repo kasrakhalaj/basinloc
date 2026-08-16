@@ -234,9 +234,9 @@ def _run_hu(z: np.ndarray, anchors: np.ndarray, meas: MeasurementConfig) -> Stra
     return StrategyOutcome(np.asarray(p, float), obj, bool(np.all(np.isfinite(p))), 0, 0, 0, 0, wall, 0.0)
 
 
-def _summary(records: list[dict]) -> list[dict]:
+def _summary(records: list[dict], strategies: tuple[str, ...] = STRATEGIES) -> list[dict]:
     rows: list[dict] = []
-    for strategy in STRATEGIES:
+    for strategy in strategies:
         rr = [r for r in records if r["strategy"] == strategy]
         errors = np.asarray([r["position_error_m"] for r in rr if np.isfinite(r["position_error_m"])])
         regrets = np.asarray([r["objective_regret"] for r in rr if np.isfinite(r["objective_regret"])])
@@ -258,10 +258,12 @@ def _summary(records: list[dict]) -> list[dict]:
     return rows
 
 
-def _paired(records: list[dict]) -> list[dict]:
+def _paired(records: list[dict], strategies: tuple[str, ...] = STRATEGIES) -> list[dict]:
     by = {(r["geometry"], r["trial"], r["strategy"]): r for r in records}
     out: list[dict] = []
-    for strategy in ("prescreen_kmeans3", "prescreen_kmeans_centroid3", "hu_two_step"):
+    for strategy in strategies:
+        if strategy == "top3":
+            continue
         diffs_regret, diffs_error = [], []
         wins = ties = losses = 0
         for g, t, s in sorted(by):
@@ -359,7 +361,19 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     return "\n".join(lines)
 
 
-def run(config: StudyConfig, progress: bool = True) -> dict:
+def run(
+    config: StudyConfig,
+    progress: bool = True,
+    strategies: tuple[str, ...] = STRATEGIES,
+) -> dict:
+    strategies = tuple(strategies)
+    allowed = set(STRATEGIES)
+    unknown = set(strategies) - allowed
+    if unknown:
+        raise ValueError(f"unknown strategies: {sorted(unknown)}")
+    if "top3" not in strategies:
+        raise ValueError("top3 must be included as the paired baseline")
+
     meas = MeasurementConfig(rssi=RssiParams(p0_dbm=-30.0, beta=3.0, sigma_db=6.0))
     cfg = SolverConfig(mode=1, geo=DEFAULT_GEO)
     records: list[dict] = []
@@ -390,12 +404,19 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
             reference = _best(ref_results)
             if reference is None:
                 raise RuntimeError(f"reference failed for geometry={g}, trial={trial}")
-            outcomes = {
-                "top3": _run_top3(cand, prescreen_wall, z, anchors, cfg, meas),
-                "prescreen_kmeans3": _run_kmeans(cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)),
-                "prescreen_kmeans_centroid3": _run_kmeans_centroids(cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)),
-                "hu_two_step": _run_hu(z, anchors, meas),
-            }
+            outcomes: dict[str, StrategyOutcome] = {}
+            if "top3" in strategies:
+                outcomes["top3"] = _run_top3(cand, prescreen_wall, z, anchors, cfg, meas)
+            if "prescreen_kmeans3" in strategies:
+                outcomes["prescreen_kmeans3"] = _run_kmeans(
+                    cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)
+                )
+            if "prescreen_kmeans_centroid3" in strategies:
+                outcomes["prescreen_kmeans_centroid3"] = _run_kmeans_centroids(
+                    cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)
+                )
+            if "hu_two_step" in strategies:
+                outcomes["hu_two_step"] = _run_hu(z, anchors, meas)
             best_known = _empirical_best_known_objective(reference, outcomes)
             tol = 1e-6 * (1.0 + abs(best_known))
             for strategy, out in outcomes.items():
@@ -417,12 +438,12 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
                     "kmeans_silhouette": out.silhouette,
                 })
 
-    summary = _summary(records)
-    paired = _paired(records)
+    summary = _summary(records, strategies)
+    paired = _paired(records, strategies)
     meta = {
         **asdict(config),
         "scope": "Mode 1 RSSI, known P0 and beta",
-        "strategies": list(STRATEGIES),
+        "strategies": list(strategies),
         "measurement": asdict(meas.rssi),
         "environment": {"python": sys.version.split()[0], "platform": platform.platform(), **_git_metadata()},
         "elapsed_seconds": time.perf_counter() - started,

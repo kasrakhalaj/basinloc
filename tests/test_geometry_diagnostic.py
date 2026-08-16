@@ -50,3 +50,16 @@ def test_aggregate_strategy_counts_trials_and_deltas():
     np.testing.assert_allclose(out["mean_objective_delta"], 0.0)
     np.testing.assert_allclose(out["median_error_delta_m"], 1.0)
     np.testing.assert_allclose(out["best_known_hit_rate"], 2 / 3)
+
+
+def test_headline_guardrail_reports_actual_geometry_count():
+    from experiments.analyze_geometry_effects import _headline
+
+    rows = [
+        {"geometry": i, "kmeans_member_non_tie_rate": 0.0,
+         "kmeans_centroid_non_tie_rate": 0.0}
+        for i in range(20)
+    ]
+    out = _headline(rows, [])
+    assert out["n_geometries"] == 20
+    assert "20 geometries" in out["guardrail"]
