@@ -5,7 +5,7 @@ This is intentionally narrower than the headline study:
 * 100 independently generated anchor/target geometries,
 * 100 stochastic trials per geometry (fresh RSS noise and a fresh LHS candidate cloud),
 * only three equal-budget multistart policies:
-  ``top3``, ``prescreen_kmeans3``, and ``prescreen_kmeans_centroid3``.
+  ``top3``, ``prescreen_kmeans3``, and ``prescreen_kmeans_mean3``.
 
 The seed is deliberately different from the headline 18-geometry experiment so the
 100 geometries are a fresh sample relative to both the headline study and the earlier
@@ -33,7 +33,7 @@ from experiments.analyze_geometry_effects import analyze
 from experiments.start_method_comparison import StudyConfig, _write_csv, run
 
 
-STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_centroid3")
+STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_mean3")
 FRESH_GEOMETRY_SEED = 284_101
 DEFAULT_N_GEOMETRIES = 100
 DEFAULT_N_TRIALS = 100
@@ -42,7 +42,7 @@ DEFAULT_N_TRIALS = 100
 def _primary_associations(diagnostic: dict) -> list[dict]:
     wanted = {
         ("kmeans_member_non_tie_rate", "max_dist_m"),
-        ("kmeans_centroid_non_tie_rate", "max_dist_m"),
+        ("kmeans_mean_non_tie_rate", "max_dist_m"),
     }
     return [
         row for row in diagnostic["spearman_associations"]

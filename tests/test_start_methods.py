@@ -45,7 +45,7 @@ def test_kmeans_representative_is_best_cost_member_of_each_cluster():
         assert costs[idx] == np.min(costs[members])
 
 
-def test_kmeans_centroids_are_cluster_means_and_inside_candidate_box():
+def test_kmeans_means_are_cluster_arithmetic_means_and_inside_candidate_box():
     points = np.array([[0., 0.], [0.2, 0.1], [10., 0.], [10.2, 0.1], [5., 10.], [5.1, 10.2]])
     clusters = cluster_candidates(points, k=3, seed=7)
     for cid in range(clusters.k):
@@ -74,13 +74,13 @@ def test_paired_uses_attained_objective_not_clipped_regret():
     records = [
         {**common, "strategy": "top3", "winner_objective": 95.0},
         {**common, "strategy": "prescreen_kmeans3", "winner_objective": 90.0},
-        {**common, "strategy": "prescreen_kmeans_centroid3", "winner_objective": 92.0},
+        {**common, "strategy": "prescreen_kmeans_mean3", "winner_objective": 92.0},
         {**common, "strategy": "hu_two_step", "winner_objective": 97.0},
     ]
     rows = {row["strategy_vs_top3"]: row for row in _paired(records)}
     assert rows["prescreen_kmeans3"]["objective_win_rate"] == 1.0
     assert rows["prescreen_kmeans3"]["objective_tie_rate"] == 0.0
-    assert rows["prescreen_kmeans_centroid3"]["objective_win_rate"] == 1.0
+    assert rows["prescreen_kmeans_mean3"]["objective_win_rate"] == 1.0
     assert rows["hu_two_step"]["objective_loss_rate"] == 1.0
 
 
@@ -133,7 +133,7 @@ def test_generated_latex_uses_single_command_backslashes():
     assert r"\begin{document}" in tex
 
 
-def test_centroid_strategy_passes_literal_centroids_to_local_solver(monkeypatch):
+def test_mean_strategy_passes_literal_arithmetic_means_to_local_solver(monkeypatch):
     import experiments.start_method_comparison as smc
     from src.candidates import CandidateSet
     from src.clustering import ClusterResult
@@ -157,7 +157,7 @@ def test_centroid_strategy_passes_literal_centroids_to_local_solver(monkeypatch)
         return best, [best, best, best], 0.01
 
     monkeypatch.setattr(smc, "_solve_three", fake_solve_three)
-    out = smc._run_kmeans_centroids(cand, 0.001, np.zeros(1), np.zeros((1, 2)), None, None, seed=7)
+    out = smc._run_kmeans_means(cand, 0.001, np.zeros(1), np.zeros((1, 2)), None, None, seed=7)
     np.testing.assert_allclose(captured["starts"], centroids)
     assert out.converged
     assert out.local_solves == 3

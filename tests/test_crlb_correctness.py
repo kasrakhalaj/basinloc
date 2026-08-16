@@ -75,15 +75,16 @@ try:  # pragma: no cover - the ImportError branch only runs before Phase 2 lands
         simulate_range_measurements,
         simulate_rssi_measurements,
     )
+    from src import solver as _solver_module
     from src.solver import SolverConfig, solve_localization
 
-    _SOLVER_AVAILABLE = True
+    _SOLVER_AVAILABLE = _solver_module.cyipopt is not None
 except ImportError:  # pragma: no cover
     _SOLVER_AVAILABLE = False
 
 needs_solver = pytest.mark.skipif(
     not _SOLVER_AVAILABLE,
-    reason="Phase 2 solver not built yet; these run once src/solver.py exists",
+    reason="real cyipopt/IPOPT binding is unavailable in this environment",
 )
 
 #: Monte Carlo starting-point jitter, metres. Deliberately modest: the CRLB is a
@@ -162,7 +163,7 @@ def test_two_anchors_cannot_identify_joint_bias():
     """Three unknowns ``(x, y, b)`` from two measurements is rank-deficient by count.
 
     Physically: with only two ranges there is no way to tell a common excess delay
-    apart from the target genuinely being further away, so mode 4 is unidentifiable
+    apart from the target genuinely being further away, so a joint common-bias model is unidentifiable
     here and the augmented FIM must be reported as singular rather than inverted.
     """
     anchors = np.array([[1000.0, 0.0], [0.0, 1000.0]])
@@ -257,74 +258,3 @@ def test_monte_carlo_rssi_matches_crlb():
     assert 0.7 * bound <= empirical <= 1.5 * bound, (
         f"empirical RMSE {empirical:.2f} m outside [0.7, 1.5] x CRLB {bound:.2f} m"
     )
-
-
-@needs_solver
-def test_monte_carlo_range_matches_crlb():
-    """Same contract for the range model with ``b = 0`` (mode 3, correctly specified)."""
-    geo = GeoConfig(extent_e_m=8000.0, extent_n_m=8000.0)
-    anchors = generate_anchors(10, geo, seed=3)
-    p_true = np.array([-400.0, 600.0])
-
-    meas_cfg = MeasurementConfig(range_=RangeParams(sigma_d_m=SIGMA_D_M, b_true_m=0.0))
-    cfg = SolverConfig(mode=3)
-    bound = range_crlb(p_true, anchors, SIGMA_D_M).rmse_bound_m
-
-    errors = []
-    n_failed = 0
-    for trial in range(MC_TRIALS):
-        rng = np.random.default_rng(2000 + trial)
-        z = simulate_range_measurements(p_true, anchors, meas_cfg.range_, rng)
-        x0 = p_true + rng.normal(0.0, MC_X0_JITTER_M, size=2)
-        res = solve_localization(z, anchors, cfg, meas_cfg, x0=x0)
-        if not res.converged:
-            n_failed += 1
-            continue
-        errors.append(np.linalg.norm(res.position - p_true))
-
-    assert len(errors) >= int(0.95 * MC_TRIALS), (
-        f"{n_failed}/{MC_TRIALS} range trials failed to converge"
-    )
-    empirical = float(np.sqrt(np.mean(np.square(errors))))
-    assert 0.7 * bound <= empirical <= 1.5 * bound, (
-        f"empirical RMSE {empirical:.2f} m outside [0.7, 1.5] x CRLB {bound:.2f} m"
-    )
-
-
-@needs_solver
-def test_monte_carlo_range_constrained_matches_augmented_crlb():
-    """Mode 4 under a real NLOS bias must approach the *augmented* bound, not the
-    position-only one - and must not be systematically biased the way mode 3 is."""
-    geo = GeoConfig(extent_e_m=8000.0, extent_n_m=8000.0)
-    anchors = generate_anchors(10, geo, seed=3)
-    p_true = np.array([-400.0, 600.0])
-    b_true = 40.0
-
-    meas_cfg = MeasurementConfig(
-        range_=RangeParams(sigma_d_m=SIGMA_D_M, b_true_m=b_true)
-    )
-    cfg = SolverConfig(mode=4)
-    bound = range_crlb(p_true, anchors, SIGMA_D_M, joint_bias=True).rmse_bound_m
-
-    errors, b_hats = [], []
-    n_failed = 0
-    for trial in range(MC_TRIALS):
-        rng = np.random.default_rng(3000 + trial)
-        z = simulate_range_measurements(p_true, anchors, meas_cfg.range_, rng)
-        x0 = p_true + rng.normal(0.0, MC_X0_JITTER_M, size=2)
-        res = solve_localization(z, anchors, cfg, meas_cfg, x0=x0)
-        if not res.converged:
-            n_failed += 1
-            continue
-        errors.append(np.linalg.norm(res.position - p_true))
-        b_hats.append(res.params["b"])
-
-    assert len(errors) >= int(0.95 * MC_TRIALS), (
-        f"{n_failed}/{MC_TRIALS} mode-4 trials failed to converge"
-    )
-    empirical = float(np.sqrt(np.mean(np.square(errors))))
-    assert 0.7 * bound <= empirical <= 1.5 * bound, (
-        f"empirical RMSE {empirical:.2f} m outside [0.7, 1.5] x CRLB {bound:.2f} m"
-    )
-    # The bias must be recovered on average, which is what removes mode 3's error.
-    assert float(np.mean(b_hats)) == pytest.approx(b_true, abs=0.3 * SIGMA_D_M)

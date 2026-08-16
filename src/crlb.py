@@ -9,13 +9,13 @@ initial guess, or noise that is not what the FIM assumes).
 
 Two families of bound are implemented, and the distinction matters:
 
-**Position-only FIM** (unconstrained modes 1 and 3). The nuisance parameters
+**Position-only FIM** (known nuisance parameters). The nuisance parameters
 (``P0``/``beta``, or ``b``) are treated as *known*, so all Fisher information goes
 into resolving position::
 
     FIM(p) = sum_i (1/sigma^2) * grad_p(h_i) @ grad_p(h_i).T          # 2x2
 
-**Augmented FIM** (constrained modes 2 and 4). Once the nuisance parameters are
+**Augmented FIM** (jointly estimated nuisance parameters). Once the nuisance parameters are
 *jointly estimated*, some information is spent resolving them, so the correct
 position bound is strictly larger. Build the FIM over the full parameter vector,
 invert the **full** matrix, then read off the position sub-block::
@@ -68,7 +68,7 @@ class CrlbResult:
     Attributes
     ----------
     position_cov:
-        2x2 position covariance lower bound, m^2. For augmented modes this is the
+        2x2 position covariance lower bound, m^2. For augmented nuisance models this is the
         position sub-block of the *full* inverse.
     rmse_bound_m:
         ``sqrt(trace(position_cov))`` - the position RMSE floor in metres.
@@ -228,11 +228,11 @@ def constrained_crlb(
         embed the result back with zeros in the pinned positions.**
 
     The interpretation matters more than the algebra. Pinning a parameter at a bound is
-    informationally identical to *knowing* it. So for mode 4 with ``b`` active at 0 this
+    informationally identical to *knowing* it. So for a joint-bias model with ``b`` active at 0 this
     returns exactly the position-only bound, not the augmented one - the constraint has
     handed back precisely the information that augmentation spent.
 
-    That is the resolution of an apparent paradox in this project's sweep: mode 4's
+    That resolves the corresponding boundary-effect paradox in a joint-bias sweep: the
     measured RMSE sits *below* its augmented bound whenever ``b`` pins, which looks like
     a violated bound and is not one. The augmented bound was simply the wrong reference
     for those trials.
@@ -409,7 +409,7 @@ def rssi_crlb(
     ----------
     joint_p0_beta:
         ``False`` (mode 1) treats ``P0``/``beta`` as known and uses the position-only
-        FIM. ``True`` (mode 2) builds the augmented 4x4 FIM and returns the position
+        FIM. ``True`` builds the augmented 4x4 FIM and returns the position
         sub-block of its full inverse - a *larger* bound, since information is spent
         estimating the nuisance parameters.
     """
@@ -481,8 +481,8 @@ def range_crlb(
     Parameters
     ----------
     joint_bias:
-        ``False`` (mode 3) fixes ``b = 0`` and uses the position-only FIM. ``True``
-        (mode 4) builds the augmented 3x3 FIM and returns the position sub-block of
+        ``False`` fixes ``b = 0`` and uses the position-only FIM. ``True``
+        builds the augmented 3x3 FIM and returns the position sub-block of
         its full inverse.
 
     Notes
@@ -490,7 +490,7 @@ def range_crlb(
     Neither bound depends on the *value* of ``b``: the bias enters the measurement
     mean additively, so its gradient is the constant 1 regardless of magnitude. A
     larger ``b_true`` therefore does not loosen the mode-4 bound - it only makes
-    mode 3, whose model is then wrong, biased and no longer subject to the
+    a fixed-zero-bias model, whose model is then wrong, biased and no longer subject to the
     unbiased-estimator CRLB at all.
     """
     if joint_bias:

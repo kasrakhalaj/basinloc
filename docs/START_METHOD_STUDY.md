@@ -12,7 +12,7 @@ RSSI localization with known `P0` and path-loss exponent `beta`. That matches th
 known-channel assumptions of the Hu et al. estimator and removes nuisance-parameter
 confounds from the clustering question.
 
-## Three core methods plus one centroid diagnostic
+## Three core methods plus one arithmetic-mean diagnostic
 
 ### 1. `top3` — prescreening only
 
@@ -33,12 +33,12 @@ Steps 1--3 are **identical** to `top3`. Then:
 This is the clean clustering ablation: same candidate cloud, same prescreen, same
 three local solves. The only changed component is start diversity.
 
-### 3. `prescreen_kmeans_centroid3` — literal centroid diagnostic
+### 3. `prescreen_kmeans_mean3` — literal arithmetic-mean diagnostic
 
 Steps 1--4 are identical to `prescreen_kmeans3`, but the three geometric K-means
-centroids themselves initialize IPOPT instead of selecting sampled low-cost members.
+arithmetic means themselves initialize IPOPT instead of selecting sampled low-cost members.
 This row directly tests the common/explicit interpretation "cluster, then optimize from
-the centroids." It is treated as a diagnostic rather than a separate tuned method.
+the arithmetic means." It is treated as a diagnostic rather than a separate tuned method.
 
 ### 4. `hu_two_step` — literature baseline
 
@@ -125,7 +125,7 @@ python experiments/geometry_focused_study.py
 ```
 
 It uses **100 fresh geometries x 100 stochastic trials** (10,000 datasets total) and only the three equal-budget
-multistart rows: `top3`, `prescreen_kmeans3`, and `prescreen_kmeans_centroid3`. The
+multistart rows: `top3`, `prescreen_kmeans3`, and `prescreen_kmeans_mean3`. The
 seed is deliberately different from both the 18-geometry headline study and the earlier
 20-geometry pilot, so all 100 anchor/target layouts are fresh. The prespecified diagnostic of interest is
 the association between `max_dist_m` (target-to-farthest-anchor distance) and the
@@ -153,5 +153,5 @@ The full default is 18 geometries x 20 noise realizations.
 
 The study is successful even if K-means does **not** beat prescreening. The scientific
 question is whether diversity adds measurable value after objective-aware screening.
-The centroid diagnostic additionally tests whether using the literal cluster centers changes
+The arithmetic-mean diagnostic additionally tests whether using the literal cluster centers changes
 that conclusion. A tie or loss is a valid negative ablation, not a failed project.

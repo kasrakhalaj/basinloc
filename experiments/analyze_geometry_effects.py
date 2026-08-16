@@ -33,7 +33,8 @@ from src.crlb import SingularFIMError, rssi_crlb
 from src.geometry import DEFAULT_GEO
 
 
-CLUSTER_STRATEGIES = ("prescreen_kmeans3", "prescreen_kmeans_centroid3")
+CLUSTER_STRATEGIES = ("prescreen_kmeans3", "prescreen_kmeans_mean3")
+LEGACY_MEAN_STRATEGY = "prescreen_kmeans_centroid3"
 GEOMETRY_METRICS = (
     "min_dist_m",
     "max_dist_m",
@@ -200,9 +201,13 @@ def build_geometry_rows(result: dict) -> list[dict]:
             })
 
         grec = records_by_geometry.get(g, [])
+        available = {str(r["strategy"]) for r in grec}
         for strategy in CLUSTER_STRATEGIES:
-            prefix = "kmeans_member" if strategy == "prescreen_kmeans3" else "kmeans_centroid"
-            agg = _aggregate_strategy(grec, strategy)
+            actual = strategy
+            if strategy == "prescreen_kmeans_mean3" and strategy not in available and LEGACY_MEAN_STRATEGY in available:
+                actual = LEGACY_MEAN_STRATEGY
+            prefix = "kmeans_member" if strategy == "prescreen_kmeans3" else "kmeans_mean"
+            agg = _aggregate_strategy(grec, actual)
             for key, value in agg.items():
                 row[f"{prefix}_{key}"] = value
         rows.append(row)
@@ -215,8 +220,8 @@ def _spearman_rows(geometry_rows: list[dict]) -> list[dict]:
     outcomes = (
         ("kmeans_member_non_tie_rate", "K-means best-member non-tie rate"),
         ("kmeans_member_loss_rate", "K-means best-member loss rate"),
-        ("kmeans_centroid_non_tie_rate", "K-means centroid non-tie rate"),
-        ("kmeans_centroid_loss_rate", "K-means centroid loss rate"),
+        ("kmeans_mean_non_tie_rate", "K-means arithmetic-mean non-tie rate"),
+        ("kmeans_mean_loss_rate", "K-means arithmetic-mean loss rate"),
     )
     for outcome_key, outcome_label in outcomes:
         y = np.asarray([float(r[outcome_key]) for r in geometry_rows], dtype=float)
@@ -259,7 +264,7 @@ def _group_contrasts(geometry_rows: list[dict]) -> list[dict]:
     out: list[dict] = []
     for prefix, label in (
         ("kmeans_member", "K-means best member"),
-        ("kmeans_centroid", "K-means centroids"),
+        ("kmeans_mean", "K-means arithmetic means"),
     ):
         non_tie = [r for r in geometry_rows if float(r[f"{prefix}_non_tie_rate"]) > 0.0]
         all_tie = [r for r in geometry_rows if float(r[f"{prefix}_non_tie_rate"]) == 0.0]
@@ -287,14 +292,14 @@ def _headline(geometry_rows: list[dict], associations: list[dict]) -> dict:
 
     ranked = [
         r for r in associations
-        if r["outcome_key"] in {"kmeans_member_non_tie_rate", "kmeans_centroid_non_tie_rate"}
+        if r["outcome_key"] in {"kmeans_member_non_tie_rate", "kmeans_mean_non_tie_rate"}
         and np.isfinite(float(r["spearman_rho"]))
     ]
     ranked.sort(key=lambda r: abs(float(r["spearman_rho"])), reverse=True)
     return {
         "n_geometries": len(geometry_rows),
         "kmeans_member_any_non_tie_geometries": rare("kmeans_member"),
-        "kmeans_centroid_any_non_tie_geometries": rare("kmeans_centroid"),
+        "kmeans_mean_any_non_tie_geometries": rare("kmeans_mean"),
         "strongest_exploratory_associations_by_abs_rho": ranked[:8],
         "guardrail": (
             f"Exploratory geometry diagnostic only. This analysis has {len(geometry_rows)} geometries "

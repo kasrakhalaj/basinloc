@@ -5,8 +5,8 @@ This is the only headline experiment on the clean research branch.  It compares:
 1. TOP3: objective prescreening only (best 3 of 50 LHS candidates),
 2. PRE+KMEANS3: the same prescreen, then K-means on the 30 survivors and the
    best-cost member of each of three clusters,
-3. PRE+KMEANS-CENTROID3: the same prescreen and K-means, but the three
-   geometric centroids themselves initialize IPOPT (diagnostic ablation),
+3. PRE+KMEANS-MEAN3: the same prescreen and K-means, but the three
+   arithmetic cluster means themselves initialize IPOPT (diagnostic ablation),
 4. HU2STEP: the standalone two-step estimator of Hu et al. (2025): the
    bias-corrected transformed LS estimate followed by one Gauss--Newton step.
 
@@ -46,7 +46,7 @@ from src.propagation import MeasurementConfig, RssiParams, rssi_mean, simulate_r
 from src.solver import SolveResult, SolverConfig, solve_localization
 
 
-STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_centroid3", "hu_two_step")
+STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_mean3", "hu_two_step")
 
 
 @dataclass(frozen=True)
@@ -202,10 +202,10 @@ def _run_kmeans(cand: CandidateSet, prescreen_wall: float, z: np.ndarray, anchor
                            prescreen_wall + cluster_wall, local_wall, clusters.silhouette)
 
 
-def _run_kmeans_centroids(cand: CandidateSet, prescreen_wall: float, z: np.ndarray, anchors: np.ndarray, cfg: SolverConfig, meas: MeasurementConfig, seed: int) -> StrategyOutcome:
-    """Use the three K-means centroids themselves as IPOPT starts.
+def _run_kmeans_means(cand: CandidateSet, prescreen_wall: float, z: np.ndarray, anchors: np.ndarray, cfg: SolverConfig, meas: MeasurementConfig, seed: int) -> StrategyOutcome:
+    """Use the three K-means arithmetic means themselves as IPOPT starts.
 
-    This diagnostic mirrors the literal centroid-start interpretation of K-means.
+    This diagnostic mirrors the literal mean-start interpretation of K-means.
     It intentionally uses the same 50 candidates, same 30 survivors, same K=3, and
     same three-local-solve budget as the best-member K-means ablation.
     """
@@ -315,7 +315,7 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     labels = {
         "top3": "Prescreen Top-3",
         "prescreen_kmeans3": "Prescreen + K-means (best member)",
-        "prescreen_kmeans_centroid3": "Prescreen + K-means (centroids)",
+        "prescreen_kmeans_mean3": "Prescreen + K-means (arithmetic means)",
         "hu_two_step": "Hu two-step",
     }
     lines = [
@@ -329,9 +329,9 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
         r"\date{}",
         r"\begin{document}", r"\maketitle",
         r"\section{Question}",
-        "Under the known-channel RSS model, does K-means add value beyond objective prescreening, does using the literal K-means centroids change the result, and how do the multistart methods compare with the two-step estimator of Hu et al. (2025)?",
+        "Under the known-channel RSS model, does K-means add value beyond objective prescreening, does using the literal K-means arithmetic means change the result, and how do the multistart methods compare with the two-step estimator of Hu et al. (2025)?",
         r"\section{Design}",
-        f"The study uses {meta['n_geometries']} geometries, {meta['n_trials']} noise realizations per geometry, {meta['n_anchors']} anchors, and a three-IPOPT-solve budget for all three multistart methods. Candidate selection uses {meta['candidate_count']} Latin-hypercube points and keeps {meta['survivor_count']} after objective prescreening. The centroid variant is a diagnostic of the literal K-means-centroid start rule. The Hu method is a standalone estimator and therefore uses no IPOPT solves.",
+        f"The study uses {meta['n_geometries']} geometries, {meta['n_trials']} noise realizations per geometry, {meta['n_anchors']} anchors, and a three-IPOPT-solve budget for all three multistart methods. Candidate selection uses {meta['candidate_count']} Latin-hypercube points and keeps {meta['survivor_count']} after objective prescreening. The arithmetic-mean variant is a diagnostic of the literal cluster-mean start rule. The Hu method is a standalone estimator and therefore uses no IPOPT solves.",
         r"\section{Results}",
         r"\begin{table}[h]\centering",
         r"\caption{Accuracy and empirical best-known objective recovery.}",
@@ -355,7 +355,7 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     lines += [
         r"\bottomrule\end{tabular}\end{table}",
         r"\section{Interpretation guardrails}",
-        r"The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. All three multistart methods have equal local-solve budgets and share the same candidate cloud and objective prescreen. The centroid row is diagnostic: it tests the literal use of K-means centroids as starts, while the best-member row isolates diversity without moving starts away from sampled low-cost candidates. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
+        r"The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. All three multistart methods have equal local-solve budgets and share the same candidate cloud and objective prescreen. The mean row is diagnostic: it tests the literal use of K-means arithmetic means as starts, while the best-member row isolates diversity without moving starts away from sampled low-cost candidates. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
         r"\end{document}", ""
     ]
     return "\n".join(lines)
@@ -411,8 +411,8 @@ def run(
                 outcomes["prescreen_kmeans3"] = _run_kmeans(
                     cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)
                 )
-            if "prescreen_kmeans_centroid3" in strategies:
-                outcomes["prescreen_kmeans_centroid3"] = _run_kmeans_centroids(
+            if "prescreen_kmeans_mean3" in strategies:
+                outcomes["prescreen_kmeans_mean3"] = _run_kmeans_means(
                     cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)
                 )
             if "hu_two_step" in strategies:

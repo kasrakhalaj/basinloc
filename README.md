@@ -1,29 +1,46 @@
-# BasinLoc — focused start-selection study
+# BasinLoc — focused RSS localization research
 
-This branch is a deliberately small, defensible version of BasinLoc. Historical
-Monte Carlo, real-data, NLOS, V2/V3/V4 and application code remain available in Git
-history; they are intentionally removed here so the active research question fits in
-one screen.
+This branch has **two active research modes**. The historical nuisance/range Modes
+2--4 were removed from the active solver; they remain recoverable from Git history.
 
-## Question
+## Mode 1 — single-source known-channel RSS start selection
 
-For RSS localization with known channel parameters:
+Question: after objective-aware prescreening, does spatial K-means diversity improve a
+three-start IPOPT budget?
 
-> **Does K-means start diversity improve on objective prescreening under the same
-> three-IPOPT-solve budget, and how do both compare with a published two-step RSS
-> estimator?**
+Methods:
 
-The focused comparison has three core methods plus one centroid diagnostic:
+- **`top3`** — 50 LHS candidates -> RSS objective prescreen -> best 3 -> 3 IPOPT solves.
+- **`prescreen_kmeans3`** — same 50 candidates and best-30 prescreen -> K=3 -> lowest-cost
+  sampled member of each cluster -> 3 IPOPT solves.
+- **`prescreen_kmeans_mean3`** — same clusters -> the **plain arithmetic mean of the
+  points in each cluster** -> 3 IPOPT solves. This is the literal “cluster, then start
+  from the mean” interpretation.
+- **`hu_two_step`** — Hu et al. (IEEE TSP 2025) transformed LS + one Gauss--Newton step;
+  no IPOPT.
 
-- **Prescreen Top-3** — 50 LHS candidates -> objective score -> best 3 -> IPOPT.
-- **Prescreen + K-means (best member)** — same 50 -> keep best 30 -> K-means into 3 ->
-  best sampled member per cluster -> 3 IPOPT solves.
-- **Prescreen + K-means (centroids)** — same prescreen/clusters -> the 3 geometric
-  centroids themselves -> 3 IPOPT solves; diagnostic of the literal centroid rule.
-- **Hu two-step** — bias-corrected transformed LS + one Gauss--Newton step, following
-  Hu et al. (IEEE TSP 2025); no IPOPT.
+Important: `prescreen_kmeans_mean3` was previously named the centroid diagnostic.
+For ordinary Euclidean K-means, **centroid = arithmetic mean**, so these are not two
+separate algorithms. The new name makes the intended operation explicit.
 
-See `docs/START_METHOD_STUDY.md` for the exact protocol and interpretation guardrails.
+See `docs/START_METHOD_STUDY.md`.
+
+## Mode 2 — multi-source unknown-shadow paper validation
+
+This mode follows the structure of Chu et al., “RSS-based Multiple Sources
+Localization with Unknown Log-normal Shadow Fading”:
+
+1. simulate multiple co-channel sources whose linear RSS contributions add;
+2. sparse recovery on a localization grid;
+3. K-means the active grid points;
+4. form each rough source position by the paper's **sparse-power-weighted cluster
+   average**;
+5. refine a Fenton-Wilkinson approximate ML objective;
+6. optionally update the localization dictionary and repeat (SDU).
+
+This is a **structural reproduction**, not an exact numerical reproduction: the paper
+uses Bayesian Compressive Sensing (BCS), while this branch uses non-negative FISTA for
+the relaxed L1 sparse-recovery step. See `docs/MULTISOURCE_PAPER_MODE.md`.
 
 ## Install
 
@@ -36,43 +53,37 @@ conda activate basinloc
 
 ## Run
 
-First run the smoke test:
+Tests:
 
 ```powershell
 python -m pytest -q
-python experiments/start_method_comparison.py --quick
 ```
 
-Then the full comparison:
+Mode 1 quick/full:
 
 ```powershell
+python experiments/start_method_comparison.py --quick
 python experiments/start_method_comparison.py
 ```
 
-After the run, an optional anchor-geometry diagnostic can be generated without rerunning localization:
+Optional Mode-1 geometry diagnostics / large replication:
 
 ```powershell
 python experiments/analyze_geometry_effects.py
-```
-
-For the fresh-geometry follow-up (100 new geometries x 100 stochastic trials, clustering rows only):
-
-```powershell
 python experiments/geometry_focused_study.py
 ```
 
-This follow-up uses a new seed, so all 100 geometries are fresh relative to both the headline study and the earlier 20-geometry pilot. Each trial redraws both RSS noise and the 50-point LHS candidate cloud, giving 10,000 datasets total. Outputs go to `results/geometry_focus_100x100/` so the 20x100 pilot is not overwritten.
+Mode 2 paper-inspired validation:
 
-Generated files go to `results/` (ignored by Git until a final snapshot is selected):
+```powershell
+python experiments/multisource_paper_validation.py --quick
+python experiments/multisource_paper_validation.py --trials 100
+```
 
-- `start_method_summary.csv`
-- `start_method_paired.csv`
-- `start_method_records.csv`
-- `start_method_comparison.json`
-- `start_method_report.tex`
-- `geometry_diagnostics.csv`, `geometry_associations.csv`, `geometry_group_contrasts.csv`, and `geometry_effects.json` after the optional geometry diagnostic
+Generated result files are written under `results/` and ignored by Git until a final
+snapshot is deliberately selected.
 
-## Core model
+## Mode-1 core model
 
 For anchor `a_i`, source position `p`, and distance `d_i = ||p-a_i||`:
 
@@ -81,14 +92,11 @@ z_i = P0 - 10 beta log10(d_i / d0) + eps_i,
 eps_i ~ N(0, sigma^2).
 ```
 
-The three multistart rows polish the same Gaussian least-squares objective with
-IPOPT. The solver retains analytical derivatives and exact Hessians. CRLB code and its
-correctness tests are retained as core validation, but CRLB is not another headline
-experimental axis on this branch.
+`P0` and `beta` are known. The active IPOPT solver therefore has only two decision
+variables, `(x,y)`, with analytic gradient and exact Hessian.
 
 ## Scope boundary
 
-Not part of this branch's headline claim: range modes, unknown nuisance estimation,
-NLOS robustness, real-data calibration, Streamlit, ML/DL, or hyperparameter searches.
-Those experiments are preserved in earlier commits/branches and can be restored if the
-research question changes.
+No active old “Mode 2 = unknown P0/beta”, range-only mode, or range-bias mode exists
+on this branch. Those experiments are preserved in earlier commits if they are ever
+needed again. The new Mode 2 is the separate multi-source paper-validation problem.

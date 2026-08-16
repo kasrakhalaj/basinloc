@@ -1,7 +1,7 @@
-"""basinloc: RSSI/distance localization via IPOPT with CRLB validation.
+"""BasinLoc research code.
 
-Clustering-based multistart (MLSL-style) global optimization for 2D source
-localization from noisy RSSI or range measurements.
+Active Mode 1 is single-source known-channel RSS localization with IPOPT.
+Active Mode 2 is a separate paper-inspired multi-source RSS/shadow-fading study.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

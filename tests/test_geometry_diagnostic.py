@@ -57,7 +57,7 @@ def test_headline_guardrail_reports_actual_geometry_count():
 
     rows = [
         {"geometry": i, "kmeans_member_non_tie_rate": 0.0,
-         "kmeans_centroid_non_tie_rate": 0.0}
+         "kmeans_mean_non_tie_rate": 0.0}
         for i in range(20)
     ]
     out = _headline(rows, [])
@@ -77,5 +77,5 @@ def test_geometry_focus_large_replication_defaults():
     assert STRATEGIES == (
         "top3",
         "prescreen_kmeans3",
-        "prescreen_kmeans_centroid3",
+        "prescreen_kmeans_mean3",
     )

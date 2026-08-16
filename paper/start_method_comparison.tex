@@ -34,10 +34,10 @@ The same fifty candidates are scored and the best thirty are retained. K-means w
 $K=3$ clusters the survivor positions. The lowest-cost sampled member from each cluster
 initializes one IPOPT solve. Thus the local-solve budget is identical to Prescreen Top-3.
 
-\paragraph{Prescreen + K-means centroids.}
-The same survivor cloud is clustered with $K=3$, but the three geometric cluster
-centroids themselves initialize IPOPT. This diagnostic directly tests the literal
-centroid-start interpretation while retaining the same three-solve budget.
+\paragraph{Prescreen + K-means arithmetic means.}
+The same survivor cloud is clustered with $K=3$, but the three arithmetic cluster
+means themselves initialize IPOPT. This diagnostic directly tests the literal
+mean-start interpretation while retaining the same three-solve budget.
 
 \paragraph{Hu two-step estimator.}
 Following Hu et al. (2025), a bias-corrected transformed linear least-squares estimate
@@ -62,7 +62,7 @@ paired ablation, and computational cost.
 \section{Interpretation}
 A result in which K-means ties or loses to Top-3 prescreening is scientifically valid:
 it means that objective-aware screening already captures most of the useful start signal
-at the tested budget. The centroid diagnostic is interpreted separately as a direct test
+at the tested budget. The arithmetic-mean diagnostic is interpreted separately as a direct test
 of using the geometric cluster centers as IPOPT starts. A K-means gain is claimed only if it is reproducible across fresh
 geometry/noise realizations and large enough to justify its extra selection cost.
 

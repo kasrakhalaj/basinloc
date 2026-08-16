@@ -76,11 +76,9 @@ class RangeParams:
 class MeasurementConfig:
     """Both measurement models together; the single knob block passed around.
 
-    ``b_true_m`` is the true NLOS excess-path bias applied to **every** anchor's
-    range measurement (see the module docstring). It is the mechanism that lets mode
-    3 (``b`` fixed at 0) be compared against mode 4 (``b`` jointly estimated) under
-    simulated NLOS conditions: with ``b_true_m > 0``, mode 3 is systematically wrong
-    while mode 4 estimates and removes the bias.
+    The active solver on this branch consumes only ``rssi``. ``range_`` is retained
+    as a general simulation/CRLB utility and for reproducibility of historical work;
+    it is not an active research mode.
     """
 
     rssi: RssiParams = field(default_factory=RssiParams)
