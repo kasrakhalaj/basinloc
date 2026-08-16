@@ -33,6 +33,7 @@ from src.multisource import (
     localization_dictionary,
     regular_grid,
     simulate_scene,
+    spatial_nms_candidate_mask,
     sparse_recovery_bcs_em,
     sparse_recovery_bcs_fast_rvm,
     sparse_recovery_fista,
@@ -201,6 +202,19 @@ def _solver_case(
         signed_stats = _threshold_stats(signed, cfg.n_sources) if signed is not None else None
         top_idx = stats["top10_indices"]
         nearest = _pairwise_distances(grid[top_idx], sources).min(axis=1)
+        spatial_mask = spatial_nms_candidate_mask(
+            result.weights,
+            grid,
+            cfg.n_sources,
+            pool_factor=cfg.candidate_pool_factor,
+            min_separation_cells=cfg.candidate_min_separation_cells,
+        )
+        spatial_idx = np.flatnonzero(spatial_mask)
+        spatial_nearest = (
+            _pairwise_distances(grid[spatial_idx], sources).min(axis=1)
+            if len(spatial_idx)
+            else np.asarray([], dtype=float)
+        )
         row = {
             "case": case,
             "method": method,
@@ -209,6 +223,11 @@ def _solver_case(
             "solver_active_count": int(result.active_count),
             **stats,
             "top10_distance_to_nearest_true_source_m": [float(x) for x in nearest],
+            "experimental_spatial_nms_candidate_count": int(len(spatial_idx)),
+            "experimental_spatial_nms_candidate_indices": [int(x) for x in spatial_idx],
+            "experimental_spatial_nms_distance_to_nearest_true_source_m": [
+                float(x) for x in spatial_nearest
+            ],
         }
         if signed_stats is not None:
             signed_arr = np.asarray(signed, dtype=float).reshape(-1)
@@ -261,6 +280,7 @@ def _reference_bcs_monte_carlo(cfg: MultiSourceConfig, trials: int = 20) -> dict
     rng = np.random.default_rng(SEED + 2002)
     grid = regular_grid(cfg)
     candidate_counts: list[int] = []
+    spatial_candidate_counts: list[int] = []
     active_counts: list[int] = []
     residual_ratios: list[float] = []
     iterations: list[int] = []
@@ -276,7 +296,15 @@ def _reference_bcs_monte_carlo(cfg: MultiSourceConfig, trials: int = 20) -> dict
             initial_noise_fraction=cfg.bcs_initial_noise_fraction,
         )
         count = int(adaptive_candidate_mask(result.weights, cfg.n_sources).sum())
+        spatial_count = int(spatial_nms_candidate_mask(
+            result.weights,
+            grid,
+            cfg.n_sources,
+            pool_factor=cfg.candidate_pool_factor,
+            min_separation_cells=cfg.candidate_min_separation_cells,
+        ).sum())
         candidate_counts.append(count)
+        spatial_candidate_counts.append(spatial_count)
         active_counts.append(int(result.active_count))
         residual_ratios.append(
             float(result.residual_norm / max(np.linalg.norm(scene.observed_rss_linear), 1e-15))
@@ -284,11 +312,17 @@ def _reference_bcs_monte_carlo(cfg: MultiSourceConfig, trials: int = 20) -> dict
         iterations.append(int(result.iterations))
 
     passed = sum(c >= cfg.n_sources for c in candidate_counts)
+    spatial_passed = sum(c >= cfg.n_sources for c in spatial_candidate_counts)
     return {
         "trials": int(trials),
         "candidate_counts": candidate_counts,
         "passes_k": int(passed),
         "passes_k_rate": float(passed / max(int(trials), 1)),
+        "experimental_spatial_nms_candidate_counts": spatial_candidate_counts,
+        "experimental_spatial_nms_passes_k": int(spatial_passed),
+        "experimental_spatial_nms_passes_k_rate": float(
+            spatial_passed / max(int(trials), 1)
+        ),
         "median_active_count": float(np.median(active_counts)) if active_counts else float("nan"),
         "median_residual_ratio": float(np.median(residual_ratios)) if residual_ratios else float("nan"),
         "median_solver_iterations": float(np.median(iterations)) if iterations else float("nan"),
@@ -422,6 +456,8 @@ def main() -> None:
             "second_to_max": row["second_to_max"],
             "third_to_max": row["third_to_max"],
             "top3_distance_m": row["top10_distance_to_nearest_true_source_m"][:3],
+            "spatial_nms_candidate_count": row["experimental_spatial_nms_candidate_count"],
+            "spatial_nms_distances_m": row["experimental_spatial_nms_distance_to_nearest_true_source_m"],
         }, allow_nan=True))
     print("\nideal random-power Eq.23 audit:")
     print(json.dumps(result["ideal_power_range_monte_carlo"], indent=2, allow_nan=True))

@@ -45,6 +45,9 @@ basis selection, Tipping--Faul add/re-estimate/delete updates, signed active wei
 Eq. (23) uses MATLAB's default sample standard deviation (`N-1`). Literal Eq. (23)
 failures are recorded rather than rescued. Parameter sweeps use paired latent scenes so
 the intended factor changes without silently replacing the entire random geometry.
+The strict Eq. (23) path remains the default.  An explicit research-only
+`--candidate-selection spatial_nms` mode is available to test positive spatial peak
+pooling without pretending that modification is part of the published algorithm.
 
 See `docs/MULTISOURCE_PAPER_MODE.md` and the detailed
 `docs/MULTISOURCE_BCS_THRESHOLD_AUDIT.md`.
@@ -90,6 +93,7 @@ Mode 2 paper-inspired validation (only after the sparse diagnostic is understood
 
 ```powershell
 python experiments/multisource_paper_validation.py --quick
+python experiments/multisource_paper_validation.py --quick --candidate-selection spatial_nms
 python experiments/multisource_paper_validation.py --trials 100
 ```
 

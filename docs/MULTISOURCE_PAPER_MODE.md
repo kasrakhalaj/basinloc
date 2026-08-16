@@ -34,6 +34,7 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 - simultaneous ARD/EM diagnostic -> `sparse_recovery_bcs_em`
 - optional fixed-L1 ablation -> `sparse_recovery_fista`
 - adaptive candidate threshold (paper Eq. 23) -> `adaptive_candidate_mask`
+- experimental spatial candidate pooling -> `spatial_nms_candidate_mask`
 - sparse-power-weighted K-means center (paper Eq. 24) -> `weighted_cluster_centers`
 - Fenton-Wilkinson approximate ML -> `fenton_wilkinson_objective`
 - SQP-style constrained refinement -> `refine_ml_slsqp`
@@ -123,6 +124,33 @@ available; the default is `bcs_fast_rvm`. A larger finite run should only be att
 after the sparse front-end is understood and the quick output shows an acceptable
 `sparse_threshold_failure_rate`. Increasing Monte-Carlo count must not be used to hide a
 reproduction mismatch.
+
+## Experimental candidate-selection branch
+
+The strict paper path remains the default and is never silently changed.  Because the
+Eq. (23) audit shows that the literal full-vector threshold frequently leaves fewer
+than `K` candidates, the code also exposes an explicit research-only alternative:
+
+```text
+BCS signed posterior
+    -> keep physically positive coefficients
+    -> rank by sparse weight
+    -> spatial non-maximum suppression (one grid-cell radius by default)
+    -> keep at most 2K candidate peaks
+    -> same K-means + Eq. (24) weighted center + ML + SDU pipeline
+```
+
+This mode is selected only with:
+
+```powershell
+python experiments/multisource_paper_validation.py --quick --candidate-selection spatial_nms
+```
+
+It is **not claimed to reproduce Eq. (23)**.  It is a controlled modification for
+testing the hypothesis that BCS contains useful spatial peak information that the
+global `max(s)-std(s)` threshold discards.  It also does not fabricate missing peaks:
+if fewer than `K` positive spatial peaks exist after BCS, the run remains invalid and
+is recorded as `sparse_candidate_failure`.
 
 
 See `docs/MULTISOURCE_BCS_THRESHOLD_AUDIT.md` for the solver/threshold audit and the paper-level ambiguity found during reproduction.

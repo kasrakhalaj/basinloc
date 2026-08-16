@@ -85,11 +85,10 @@ def _one_scene_trial(
                 refine=refine,
             )
         except SparseCandidateError as exc:
-            # Scientific path: record the literal Eq. (23) failure.  Do not rescue it
-            # with top-K candidates or drop the realization from the denominator.
+            strict_eq23 = exc.selection_mode == "paper_eq23"
             rows[name] = {
                 "valid_run": False,
-                "status": "sparse_threshold_failure",
+                "status": "sparse_threshold_failure" if strict_eq23 else "sparse_candidate_failure",
                 "sparse_failure_reason": str(exc),
                 "rrmse": float("nan"),
                 "rmse_m": float("nan"),
@@ -102,6 +101,7 @@ def _one_scene_trial(
                 "sparse_nonzero_count": int(exc.nonzero_count),
                 "sparse_threshold": float(exc.threshold),
                 "sparse_solver": exc.solver or cfg.sparse_method,
+                "candidate_selection": cfg.candidate_selection,
                 "sparse_failed_iteration": exc.iteration,
                 "ml_objective_history": [],
                 "center_match_history": [],
@@ -124,6 +124,7 @@ def _one_scene_trial(
             "sparse_nonzero_count": int(est.sparse_nonzero_count),
             "sparse_threshold": float(est.sparse_threshold),
             "sparse_solver": cfg.sparse_method,
+            "candidate_selection": cfg.candidate_selection,
             "sparse_failed_iteration": None,
             "ml_objective_history": [float(x) for x in est.ml_objective_history],
             "center_match_history": [list(map(int, p)) for p in est.center_match_history],
@@ -189,6 +190,9 @@ def _summary(records: list[dict]) -> list[dict]:
             "valid_run_rate": float(n_valid / n_total) if n_total else float("nan"),
             "sparse_threshold_failure_rate": float(
                 np.mean([r.get("status") == "sparse_threshold_failure" for r in rr])
+            ) if n_total else float("nan"),
+            "sparse_candidate_failure_rate": float(
+                np.mean([r.get("status") in {"sparse_threshold_failure", "sparse_candidate_failure"} for r in rr])
             ) if n_total else float("nan"),
             "mean_rrmse": float(np.mean(vals)) if n_valid else float("nan"),
             "median_rrmse": float(np.median(vals)) if n_valid else float("nan"),
@@ -283,14 +287,26 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         w.writeheader(); w.writerows(rows)
 
 
-def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_fast_rvm") -> dict:
+def run(
+    trials: int,
+    *,
+    quick: bool = False,
+    sparse_method: str = "bcs_fast_rvm",
+    candidate_selection: str = "paper_eq23",
+) -> dict:
     # Quick mode is a smoke/trend check, not a numerical paper reproduction.
     # Lower inner iteration caps keep it interactive while preserving the same model
     # and sweep structure.
     base = (
-        MultiSourceConfig(sparse_method=sparse_method, bcs_max_iter=80, fista_max_iter=500, ml_max_iter=120)
+        MultiSourceConfig(
+            sparse_method=sparse_method,
+            candidate_selection=candidate_selection,
+            bcs_max_iter=80,
+            fista_max_iter=500,
+            ml_max_iter=120,
+        )
         if quick
-        else MultiSourceConfig(sparse_method=sparse_method)
+        else MultiSourceConfig(sparse_method=sparse_method, candidate_selection=candidate_selection)
     )
     records: list[dict] = []
     started = time.perf_counter()
@@ -350,9 +366,20 @@ def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_fast_rvm"
             "trials_per_setting": trials,
             "quick_mode": bool(quick),
             "sparse_method": sparse_method,
+            "candidate_selection": candidate_selection,
             "paper_trials": 5000,
-            "implementation_note": "Audited reproduction: default sparse recovery follows the public Ji-Xue-Carin BCS_fast_rvm.m reference semantics (fixed sigma2 during basis selection and signed full zero-padded posterior). Eq. (23) uses MATLAB std normalization (N-1) with no top-K fallback; failures are intentionally exposed.",
-            "sparse_failure_policy": "Eq. (23) failures are recorded as invalid runs and remain in the denominator; they are never silently rescued.",
+            "implementation_note": (
+                "Audited strict reproduction: reference-style BCS followed by literal Eq. (23) "
+                "with MATLAB N-1 std and no fallback."
+                if candidate_selection == "paper_eq23"
+                else "Experimental reproduction variant: reference-style BCS followed by positive "
+                "spatial-NMS candidate pooling before the same K-means / weighted-center / ML / SDU stages."
+            ),
+            "sparse_failure_policy": (
+                "Eq. (23) failures are recorded as invalid runs and remain in the denominator; they are never silently rescued."
+                if candidate_selection == "paper_eq23"
+                else "Spatial-NMS never fabricates missing positive peaks; fewer than K peaks are recorded as invalid runs."
+            ),
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
             "elapsed_seconds": time.perf_counter() - started,
         },
@@ -368,10 +395,21 @@ def main() -> None:
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--trials", type=int, default=None)
     ap.add_argument("--sparse-method", choices=("bcs_fast_rvm", "bcs_em", "fista"), default="bcs_fast_rvm")
+    ap.add_argument(
+        "--candidate-selection",
+        choices=("paper_eq23", "spatial_nms"),
+        default="paper_eq23",
+        help="strict published Eq.23 or explicit experimental spatial peak pooling",
+    )
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "multisource_paper")
     args = ap.parse_args()
     trials = args.trials if args.trials is not None else (1 if args.quick else 30)
-    result = run(trials, quick=args.quick, sparse_method=args.sparse_method)
+    result = run(
+        trials,
+        quick=args.quick,
+        sparse_method=args.sparse_method,
+        candidate_selection=args.candidate_selection,
+    )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "multisource_paper_validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     _write_csv(args.out_dir / "multisource_paper_summary.csv", result["summary"])

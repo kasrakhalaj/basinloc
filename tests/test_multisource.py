@@ -16,11 +16,56 @@ from src.multisource import (
     sample_scene_latents,
     scene_from_latents,
     simulate_scene,
+    spatial_nms_candidate_mask,
     sparse_recovery_bcs_em,
     sparse_recovery_bcs_fast_rvm,
     sparse_recovery_fista,
     weighted_cluster_centers,
 )
+
+
+def test_multisource_config_defaults_to_strict_paper_candidate_selection():
+    cfg = MultiSourceConfig()
+    assert cfg.candidate_selection == "paper_eq23"
+
+
+def test_spatial_nms_suppresses_adjacent_duplicate_peak_and_keeps_separated_peaks():
+    cfg = MultiSourceConfig(n_sensors=10, n_sources=3, grid_points=25)
+    grid = regular_grid(cfg)
+    s = np.zeros(cfg.grid_points)
+    # 6 and 7 are horizontal neighbors.  The weaker duplicate at 7 should be
+    # suppressed while the two spatially separate peaks remain eligible.
+    s[[6, 7, 18, 20]] = [10.0, 9.0, 8.0, 7.0]
+    mask = spatial_nms_candidate_mask(
+        s, grid, cfg.n_sources, pool_factor=1, min_separation_cells=1.0
+    )
+    assert set(np.flatnonzero(mask)) == {6, 18, 20}
+
+
+def test_spatial_nms_never_fabricates_missing_positive_candidates():
+    cfg = MultiSourceConfig(n_sensors=10, n_sources=3, grid_points=25)
+    grid = regular_grid(cfg)
+    s = np.zeros(cfg.grid_points)
+    s[[2, 22]] = [10.0, 8.0]
+    mask = spatial_nms_candidate_mask(
+        s, grid, cfg.n_sources, pool_factor=2, min_separation_cells=1.0
+    )
+    assert mask.sum() == 2
+
+
+def test_spatial_nms_keeps_nominal_cell_radius_after_sdu_grid_replacement():
+    cfg = MultiSourceConfig(n_sensors=10, n_sources=3, grid_points=25)
+    grid = regular_grid(cfg)
+    # Mimic SDU inserting one continuous ML location very close in x to an existing
+    # grid coordinate.  The NMS cell size must remain the nominal 500 m, not 0.1 m.
+    grid = grid.copy()
+    grid[12] = [500.1, 1000.0]
+    s = np.zeros(cfg.grid_points)
+    s[[6, 7, 18, 20]] = [10.0, 9.0, 8.0, 7.0]
+    mask = spatial_nms_candidate_mask(
+        s, grid, cfg.n_sources, pool_factor=1, min_separation_cells=1.0
+    )
+    assert set(np.flatnonzero(mask)) == {6, 18, 20}
 
 
 def test_weighted_cluster_centers_matches_paper_weighted_average_rule():

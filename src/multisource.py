@@ -50,6 +50,13 @@ class MultiSourceConfig:
     power_low_mw: float = 2000.0
     power_high_mw: float = 4000.0
     sparse_method: str = "bcs_fast_rvm"
+    # Candidate extraction after sparse recovery. ``paper_eq23`` is the strict
+    # published path. ``spatial_nms`` is an explicitly experimental alternative
+    # that keeps a small pool of strong, spatially separated positive BCS peaks
+    # before the same K-means / weighted-centroid stage.
+    candidate_selection: str = "paper_eq23"
+    candidate_pool_factor: int = 2
+    candidate_min_separation_cells: float = 1.0
     l1_lambda: float = 1e-3
     sdu_iterations: int = 7
     fista_max_iter: int = 2500
@@ -83,6 +90,12 @@ class MultiSourceConfig:
             raise ValueError("l1_lambda must be non-negative")
         if self.sparse_method not in {"bcs_fast_rvm", "bcs_em", "fista"}:
             raise ValueError("sparse_method must be 'bcs_fast_rvm', 'bcs_em', or 'fista'")
+        if self.candidate_selection not in {"paper_eq23", "spatial_nms"}:
+            raise ValueError("candidate_selection must be 'paper_eq23' or 'spatial_nms'")
+        if self.candidate_pool_factor < 1:
+            raise ValueError("candidate_pool_factor must be at least one")
+        if self.candidate_min_separation_cells < 0 or not np.isfinite(self.candidate_min_separation_cells):
+            raise ValueError("candidate_min_separation_cells must be finite and non-negative")
         if self.bcs_max_iter <= 0 or self.bcs_tol <= 0:
             raise ValueError("BCS iteration limit and tolerance must be positive")
         if not np.isfinite(self.bcs_alpha_max) or self.bcs_alpha_max <= 1.0:
@@ -148,7 +161,7 @@ class SparseRecoveryResult:
 
 
 class SparseCandidateError(RuntimeError):
-    """Raised when the paper's Eq. (23) threshold leaves fewer than K candidates."""
+    """Raised when sparse candidate extraction leaves fewer than K candidates."""
 
     def __init__(
         self,
@@ -159,6 +172,7 @@ class SparseCandidateError(RuntimeError):
         *,
         solver: str = "",
         iteration: int | None = None,
+        selection_mode: str = "paper_eq23",
     ):
         self.threshold = float(threshold)
         self.candidate_count = int(candidate_count)
@@ -166,12 +180,18 @@ class SparseCandidateError(RuntimeError):
         self.n_sources = int(n_sources)
         self.solver = str(solver)
         self.iteration = None if iteration is None else int(iteration)
+        self.selection_mode = str(selection_mode)
         where = "" if iteration is None else f" at SDU iteration {iteration}"
         solver_text = "" if not solver else f" ({solver})"
+        if self.selection_mode == "paper_eq23":
+            detail = "Eq. (23) threshold"
+            suffix = "no top-K fallback is permitted in the scientific path"
+        else:
+            detail = "experimental spatial-NMS candidate selection"
+            suffix = "fewer than K positive spatial peaks were recovered"
         super().__init__(
-            f"Eq. (23) threshold{solver_text}{where} retained {candidate_count} "
-            f"candidates for K={n_sources}; "
-            "no top-K fallback is permitted in the scientific path"
+            f"{detail}{solver_text}{where} retained {candidate_count} "
+            f"candidates for K={n_sources}; {suffix}"
         )
 
 
@@ -774,6 +794,113 @@ def _sparse_threshold_diagnostics(
     return thr, mask, nonzero
 
 
+def spatial_nms_candidate_mask(
+    sparse_weights: np.ndarray,
+    grid: np.ndarray,
+    n_sources: int,
+    *,
+    pool_factor: int = 2,
+    min_separation_cells: float = 1.0,
+) -> np.ndarray:
+    """Experimental candidate extraction from spatially separated positive peaks.
+
+    This is intentionally *not* presented as Eq. (23).  It is a conservative
+    replacement experiment motivated by the diagnostic observation that the BCS
+    posterior often contains good source-near peaks even when the global
+    ``max(s)-std(s)`` threshold retains fewer than ``K`` points.
+
+    The routine ranks only positive sparse coefficients (physical source-power
+    candidates), greedily suppresses peaks closer than ``min_separation_cells``
+    grid spacings, and retains at most ``pool_factor*K`` points.  It never invents
+    candidates: if fewer than ``K`` positive spatial peaks exist, the caller still
+    receives a structured sparse-candidate failure.
+    """
+    s = np.asarray(sparse_weights, dtype=float).reshape(-1)
+    g = np.atleast_2d(np.asarray(grid, dtype=float))
+    if len(s) != len(g):
+        raise ValueError("sparse_weights and grid must have equal length")
+    if len(s) < n_sources:
+        raise ValueError("sparse vector is shorter than number of sources")
+    if pool_factor < 1:
+        raise ValueError("pool_factor must be at least one")
+    if min_separation_cells < 0 or not np.isfinite(min_separation_cells):
+        raise ValueError("min_separation_cells must be finite and non-negative")
+
+    # The initial paper grid is square, but SDU later replaces a few grid points by
+    # continuous ML positions.  Using the minimum difference between unique x/y
+    # values would therefore collapse the separation radius after the first update.
+    # Recover the *nominal* cell spacing from the grid cardinality and ROI span.
+    side = int(round(np.sqrt(len(g))))
+    if side > 1 and side * side == len(g):
+        dx = float(np.ptp(g[:, 0])) / float(side - 1)
+        dy = float(np.ptp(g[:, 1])) / float(side - 1)
+        cell = min(x for x in (dx, dy) if x > 0.0)
+    else:
+        ux = np.unique(g[:, 0])
+        uy = np.unique(g[:, 1])
+        dx = float(np.min(np.diff(ux))) if len(ux) > 1 else float("inf")
+        dy = float(np.min(np.diff(uy))) if len(uy) > 1 else float("inf")
+        cell = min(dx, dy)
+    min_sep_m = float(min_separation_cells) * cell if np.isfinite(cell) else 0.0
+
+    positive = np.maximum(s, 0.0)
+    scale = max(float(np.max(positive)), 1.0)
+    eps = max(1e-15, 1e-12 * scale)
+    order = np.argsort(positive)[::-1]
+    target = int(pool_factor) * int(n_sources)
+    selected: list[int] = []
+    for raw_idx in order:
+        idx = int(raw_idx)
+        if positive[idx] <= eps:
+            break
+        if min_sep_m > 0.0 and selected:
+            distances = np.linalg.norm(g[np.asarray(selected)] - g[idx], axis=1)
+            # Equality is suppressed: with a 100 m grid and one-cell setting,
+            # direct horizontal/vertical neighbors are treated as one peak region.
+            if np.any(distances <= min_sep_m + 1e-12):
+                continue
+        selected.append(idx)
+        if len(selected) >= target:
+            break
+
+    mask = np.zeros(len(s), dtype=bool)
+    mask[selected] = True
+    return mask
+
+
+def _candidate_selection_diagnostics(
+    sparse_weights: np.ndarray,
+    grid: np.ndarray,
+    cfg: MultiSourceConfig,
+    *,
+    solver: str = "",
+) -> tuple[float, np.ndarray, int]:
+    """Select sparse candidates under the configured strict/experimental policy."""
+    s = np.asarray(sparse_weights, dtype=float).reshape(-1)
+    scale = max(float(np.max(np.abs(s))), 1.0)
+    nonzero = int(np.count_nonzero(np.abs(s) > max(1e-15, 1e-12 * scale)))
+    if cfg.candidate_selection == "paper_eq23":
+        return _sparse_threshold_diagnostics(s, cfg.n_sources, solver=solver)
+
+    mask = spatial_nms_candidate_mask(
+        s,
+        grid,
+        cfg.n_sources,
+        pool_factor=cfg.candidate_pool_factor,
+        min_separation_cells=cfg.candidate_min_separation_cells,
+    )
+    count = int(mask.sum())
+    if count < cfg.n_sources:
+        # ``threshold=nan`` makes it impossible to misread this as an Eq. (23)
+        # numerical threshold failure while preserving the existing structured
+        # exception fields used by the experiment harness.
+        raise SparseCandidateError(
+            float("nan"), count, nonzero, cfg.n_sources, solver=solver,
+            selection_mode="spatial_nms",
+        )
+    return float("nan"), mask, nonzero
+
+
 def weighted_cluster_centers(
     points: np.ndarray,
     weights: np.ndarray,
@@ -809,11 +936,14 @@ def sparse_kmeans_initializer(
     Phi = localization_dictionary(sensors, grid, cfg.path_loss_exponent)
     recovery = _run_sparse_recovery(observed, Phi, cfg)
     s = recovery.weights
-    thr, mask, nonzero = _sparse_threshold_diagnostics(
-        s, cfg.n_sources, solver=recovery.solver
+    thr, mask, nonzero = _candidate_selection_diagnostics(
+        s, grid, cfg, solver=recovery.solver
     )
     pts = grid[mask]
-    ww = s[mask]
+    # Eq. (24) uses sparse power as a positive weight.  The strict paper path is
+    # unchanged.  The experimental spatial path deliberately admits only positive
+    # peaks, so clipping here is a no-op there and keeps the weighted center valid.
+    ww = s[mask] if cfg.candidate_selection == "paper_eq23" else np.maximum(s[mask], 0.0)
     if len(pts) == cfg.n_sources:
         centers = pts.copy()
     else:
@@ -1003,6 +1133,7 @@ def estimate_multisource(
                 exc.n_sources,
                 solver=exc.solver or cfg.sparse_method,
                 iteration=i + 1,
+                selection_mode=exc.selection_mode,
             ) from exc
         centers = init.centers
         if last_est is not None:
