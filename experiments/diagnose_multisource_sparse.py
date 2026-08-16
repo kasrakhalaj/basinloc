@@ -109,21 +109,76 @@ def _run_solver(method: str, y: np.ndarray, Phi: np.ndarray, cfg: MultiSourceCon
 
 def _threshold_stats(weights: np.ndarray, k: int) -> dict:
     s = np.asarray(weights, dtype=float).reshape(-1)
-    threshold = float(np.max(s) - np.std(s))
-    mask = s >= threshold
     order = np.argsort(s)[::-1]
     top = s[order[: min(10, len(s))]]
     mx = max(float(top[0]), np.finfo(float).tiny)
+    eps = max(1e-15, 1e-12 * mx)
+    positive = s[s > eps]
+
+    # Literal paper reading on the full N-vector. NumPy's ddof=0 is retained as the
+    # historical implementation, while ddof=1 is reported separately because the
+    # paper's simulations were performed in MATLAB and this lets us audit the
+    # normalization convention without silently changing the main algorithm.
+    std_full_ddof0 = float(np.std(s, ddof=0))
+    std_full_ddof1 = float(np.std(s, ddof=1)) if len(s) > 1 else 0.0
+    threshold = float(mx - std_full_ddof0)
+    mask = s >= threshold
+    threshold_ddof1 = float(mx - std_full_ddof1)
+    mask_ddof1 = s >= threshold_ddof1
+
+    # Diagnostic-only alternative semantics: compute std only over recovered positive
+    # coefficients.  The paper does NOT explicitly say to do this; reporting it helps
+    # distinguish a threshold-semantics mismatch from a sparse-recovery mismatch.
+    if len(positive):
+        std_positive_ddof0 = float(np.std(positive, ddof=0))
+        std_positive_ddof1 = float(np.std(positive, ddof=1)) if len(positive) > 1 else 0.0
+        thr_pos0 = float(mx - std_positive_ddof0)
+        thr_pos1 = float(mx - std_positive_ddof1)
+        count_pos0 = int(np.count_nonzero(s >= thr_pos0))
+        count_pos1 = int(np.count_nonzero(s >= thr_pos1))
+    else:
+        std_positive_ddof0 = std_positive_ddof1 = 0.0
+        thr_pos0 = thr_pos1 = mx
+        count_pos0 = count_pos1 = 0
+
+    kth = float(top[k - 1]) if len(top) >= k else float('nan')
+    required_std_for_k = float(mx - kth) if np.isfinite(kth) else float('nan')
+
     return {
         "threshold": threshold,
         "candidate_count": int(mask.sum()),
         "passes_k_candidate_requirement": bool(mask.sum() >= k),
-        "positive_nonzero_count": int(np.count_nonzero(s > max(1e-15, 1e-12 * mx))),
+        "positive_nonzero_count": int(len(positive)),
         "max_weight": float(top[0]),
         "second_to_max": float(top[1] / mx) if len(top) > 1 else float("nan"),
         "third_to_max": float(top[2] / mx) if len(top) > 2 else float("nan"),
         "top10_indices": [int(x) for x in order[: min(10, len(s))]],
         "top10_weights": [float(x) for x in top],
+        "threshold_semantics_audit": {
+            "full_vector_ddof0": {
+                "std": std_full_ddof0,
+                "threshold": threshold,
+                "candidate_count": int(mask.sum()),
+            },
+            "full_vector_ddof1": {
+                "std": std_full_ddof1,
+                "threshold": threshold_ddof1,
+                "candidate_count": int(mask_ddof1.sum()),
+            },
+            "positive_only_ddof0_diagnostic": {
+                "std": std_positive_ddof0,
+                "threshold": thr_pos0,
+                "candidate_count": count_pos0,
+            },
+            "positive_only_ddof1_diagnostic": {
+                "std": std_positive_ddof1,
+                "threshold": thr_pos1,
+                "candidate_count": count_pos1,
+            },
+            "kth_weight": kth,
+            "minimum_std_needed_to_retain_kth_weight": required_std_for_k,
+            "full_ddof0_std_margin_vs_required": std_full_ddof0 - required_std_for_k,
+        },
     }
 
 
@@ -141,9 +196,11 @@ def _solver_case(
     for method in ("bcs_fast_rvm", "bcs_em", "fista"):
         result = _run_solver(method, y, Phi, cfg)
         stats = _threshold_stats(result.weights, cfg.n_sources)
+        signed = getattr(result, "signed_weights", None)
+        signed_stats = _threshold_stats(signed, cfg.n_sources) if signed is not None else None
         top_idx = stats["top10_indices"]
         nearest = _pairwise_distances(grid[top_idx], sources).min(axis=1)
-        rows.append({
+        row = {
             "case": case,
             "method": method,
             "residual_ratio": float(result.residual_norm / max(np.linalg.norm(y), 1e-15)),
@@ -151,7 +208,27 @@ def _solver_case(
             "solver_active_count": int(result.active_count),
             **stats,
             "top10_distance_to_nearest_true_source_m": [float(x) for x in nearest],
-        })
+        }
+        if signed_stats is not None:
+            signed_arr = np.asarray(signed, dtype=float).reshape(-1)
+            signed_eps = max(1e-15, 1e-12 * max(float(np.max(np.abs(signed_arr))), 1e-15))
+            signed_active = signed_arr[np.abs(signed_arr) > signed_eps]
+            signed_active_std0 = float(np.std(signed_active, ddof=0)) if len(signed_active) else 0.0
+            signed_active_std1 = float(np.std(signed_active, ddof=1)) if len(signed_active) > 1 else 0.0
+            signed_max = float(np.max(signed_arr))
+            row["signed_posterior_threshold_audit"] = signed_stats
+            row["signed_active_only_threshold_audit"] = {
+                "active_count": int(len(signed_active)),
+                "std_ddof0": signed_active_std0,
+                "candidate_count_ddof0": int(np.count_nonzero(signed_arr >= signed_max - signed_active_std0)),
+                "std_ddof1": signed_active_std1,
+                "candidate_count_ddof1": int(np.count_nonzero(signed_arr >= signed_max - signed_active_std1)),
+            }
+            row["signed_residual_ratio"] = float(
+                np.linalg.norm(Phi @ signed_arr - y)
+                / max(np.linalg.norm(y), 1e-15)
+            )
+        rows.append(row)
     return rows
 
 
@@ -267,6 +344,13 @@ def main() -> None:
             "solver_active_count": row["solver_active_count"],
             "positive_nonzero_count": row["positive_nonzero_count"],
             "candidate_count": row["candidate_count"],
+            "candidate_count_full_ddof1": row["threshold_semantics_audit"]["full_vector_ddof1"]["candidate_count"],
+            "candidate_count_positive_only_ddof0": row["threshold_semantics_audit"]["positive_only_ddof0_diagnostic"]["candidate_count"],
+            "candidate_count_positive_only_ddof1": row["threshold_semantics_audit"]["positive_only_ddof1_diagnostic"]["candidate_count"],
+            "std_margin_for_k": row["threshold_semantics_audit"]["full_ddof0_std_margin_vs_required"],
+            "signed_candidate_count": (row.get("signed_posterior_threshold_audit") or {}).get("candidate_count"),
+            "signed_active_candidate_count_ddof1": (row.get("signed_active_only_threshold_audit") or {}).get("candidate_count_ddof1"),
+            "signed_residual_ratio": row.get("signed_residual_ratio"),
             "second_to_max": row["second_to_max"],
             "third_to_max": row["third_to_max"],
             "top3_distance_m": row["top10_distance_to_nearest_true_source_m"][:3],

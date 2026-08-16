@@ -141,6 +141,7 @@ class SparseRecoveryResult:
     iterations: int
     residual_norm: float
     active_count: int
+    signed_weights: np.ndarray | None = None
 
 
 class SparseCandidateError(RuntimeError):
@@ -517,10 +518,11 @@ def sparse_recovery_bcs_fast_rvm(
             break
 
     aidx, mu, _ = _posterior()
-    physical = np.zeros(n, dtype=float)
+    signed_physical = np.zeros(n, dtype=float)
     if len(aidx):
         q_coeff = mu / col_norm[aidx]
-        physical[aidx] = np.maximum(q_coeff, 0.0) * float(coefficient_scale)
+        signed_physical[aidx] = q_coeff * float(coefficient_scale)
+    physical = np.maximum(signed_physical, 0.0)
     residual_norm = float(np.linalg.norm(A_raw @ physical - y_raw))
     return SparseRecoveryResult(
         weights=physical,
@@ -528,6 +530,7 @@ def sparse_recovery_bcs_fast_rvm(
         iterations=iterations,
         residual_norm=residual_norm,
         active_count=int(len(aidx)),
+        signed_weights=signed_physical,
     )
 
 def sparse_recovery_bcs_em(
@@ -637,7 +640,8 @@ def sparse_recovery_bcs_em(
         if rel_mu < tol and rel_alpha < max(10.0 * tol, 1e-5) and rel_noise < max(10.0 * tol, 1e-5):
             break
 
-    physical = np.maximum(mu, 0.0) * float(coefficient_scale)
+    signed_physical = mu * float(coefficient_scale)
+    physical = np.maximum(signed_physical, 0.0)
     residual_norm = float(np.linalg.norm(A_raw @ physical - y_raw))
     active = int(np.count_nonzero(alpha < min(alpha_max * 1e-3, 1e9)))
     return SparseRecoveryResult(
@@ -646,6 +650,7 @@ def sparse_recovery_bcs_em(
         iterations=iterations,
         residual_norm=residual_norm,
         active_count=active,
+        signed_weights=signed_physical,
     )
 
 
