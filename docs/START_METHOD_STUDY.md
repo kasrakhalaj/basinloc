@@ -124,13 +124,15 @@ run a separate focused replication:
 python experiments/geometry_focused_study.py
 ```
 
-It uses **20 fresh geometries x 5 noise realizations** and only the three equal-budget
+It uses **20 fresh geometries x 100 noise realizations** and only the three equal-budget
 multistart rows: `top3`, `prescreen_kmeans3`, and `prescreen_kmeans_centroid3`. The
 seed is deliberately different from the 18-geometry headline study, so this is not
 mostly a rerun of the same anchor layouts. The prespecified diagnostic of interest is
 the association between `max_dist_m` (target-to-farthest-anchor distance) and the
-K-means non-tie rate versus Top-3. With only 20 geometries this remains a focused
-replication/diagnostic rather than a validated geometry-aware policy study.
+K-means non-tie rate versus Top-3. The 100 noise realizations make each geometry-specific
+non-tie rate much more stable, but the independent geometry sample size is still 20,
+so this remains a focused replication/diagnostic rather than a validated geometry-aware
+policy study.
 
 Outputs are written under `results/geometry_focus/`.
 

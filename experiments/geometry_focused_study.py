@@ -3,7 +3,7 @@
 This is intentionally narrower than the headline study:
 
 * 20 independently generated anchor/target geometries,
-* 5 RSS noise realizations per geometry,
+* 100 RSS noise realizations per geometry,
 * only three equal-budget multistart policies:
   ``top3``, ``prescreen_kmeans3``, and ``prescreen_kmeans_centroid3``.
 
@@ -11,8 +11,9 @@ The seed is deliberately different from the headline 18-geometry experiment so t
 20 geometries are a fresh sample rather than mostly reusing the previous ones.
 The primary diagnostic of interest is the association between ``max_dist_m``
 (target-to-farthest-anchor distance) and the K-means non-tie rate versus Top-3.
-With only 20 geometries this remains a focused replication/diagnostic, not a final
-confirmatory geometry-aware policy study.
+With 20 geometries, the independent geometry sample is still modest; using 100 noise
+realizations per geometry gives a much more stable estimate of each geometry's non-tie
+rate, but it does not turn those 2,000 datasets into 2,000 independent geometries.
 """
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ def main() -> None:
 
     config = StudyConfig(
         n_geometries=20,
-        n_trials=5,
+        n_trials=100,
         reference_solve_budget=30,
         seed=FRESH_GEOMETRY_SEED,
     )
