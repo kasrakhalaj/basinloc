@@ -39,12 +39,15 @@ Localization with Unknown Log-normal Shadow Fading”:
 6. optionally update the localization dictionary and repeat (SDU).
 
 This is a **structural reproduction**, not an exact numerical reproduction. The paper
-adopts Bayesian Compressive Sensing (BCS); this branch defaults to an auditable Python
-reimplementation of the Tipping--Faul sequential fast marginal-likelihood RVM family.
-It is not claimed to be a line-for-line port of the authors' MATLAB `BCS_fast_rvm`.
-Literal Eq. (23) failures are recorded rather than rescued. Parameter sweeps use paired
-latent scenes so the intended factor changes without silently replacing the entire
-random geometry. See `docs/MULTISOURCE_PAPER_MODE.md`.
+adopts Bayesian Compressive Sensing (BCS); the default sparse front end now follows the
+public Ji/Xue/Carin `BCS_fast_rvm.m` reference semantics (fixed noise variance during
+basis selection, Tipping--Faul add/re-estimate/delete updates, signed active weights).
+Eq. (23) uses MATLAB's default sample standard deviation (`N-1`). Literal Eq. (23)
+failures are recorded rather than rescued. Parameter sweeps use paired latent scenes so
+the intended factor changes without silently replacing the entire random geometry.
+
+See `docs/MULTISOURCE_PAPER_MODE.md` and the detailed
+`docs/MULTISOURCE_BCS_THRESHOLD_AUDIT.md`.
 
 ## Install
 

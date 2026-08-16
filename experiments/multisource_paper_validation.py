@@ -351,7 +351,7 @@ def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_fast_rvm"
             "quick_mode": bool(quick),
             "sparse_method": sparse_method,
             "paper_trials": 5000,
-            "implementation_note": "Structural reproduction: default sparse recovery is a Python reimplementation of the Tipping-Faul sequential fast marginal-likelihood RVM algorithm used by the Ji-Xue-Carin BCS code family; it is not a byte-for-byte MATLAB BCS_fast_rvm port. Eq. (23) is literal with no top-K fallback; weighted K-means, F-W ML, center matching, and SDU logic follow the stated paper flow.",
+            "implementation_note": "Audited reproduction: default sparse recovery follows the public Ji-Xue-Carin BCS_fast_rvm.m reference semantics (fixed sigma2 during basis selection and signed full zero-padded posterior). Eq. (23) uses MATLAB std normalization (N-1) with no top-K fallback; failures are intentionally exposed.",
             "sparse_failure_policy": "Eq. (23) failures are recorded as invalid runs and remain in the denominator; they are never silently rescued.",
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
             "elapsed_seconds": time.perf_counter() - started,

@@ -30,7 +30,7 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 
 - paper multi-source RSS model -> `simulate_scene` / paired-sweep builder `scene_from_latents`
 - paper localization dictionary -> `localization_dictionary`
-- paper BCS sparse stage -> `sparse_recovery_bcs_fast_rvm` (algorithmic Python reimplementation)
+- paper BCS sparse stage -> `sparse_recovery_bcs_fast_rvm` (Ji/Xue/Carin reference semantics)
 - simultaneous ARD/EM diagnostic -> `sparse_recovery_bcs_em`
 - optional fixed-L1 ablation -> `sparse_recovery_fista`
 - adaptive candidate threshold (paper Eq. 23) -> `adaptive_candidate_mask`
@@ -44,13 +44,13 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 
 ## Reproduction guardrails
 
-This is **not an exact numerical reproduction** of the paper. The paper adopts Bayesian
-Compressive Sensing through a fast RVM implementation. BasinLoc now defaults to an
-auditable Python implementation of the Tipping--Faul sequential marginal-likelihood
-algorithm: bases are added, re-estimated, or deleted according to their evidence gain.
-This is the algorithmic family used by Ji/Xue/Carin BCS, but it is **not** a line-for-line
-transliteration of the authors' MATLAB `BCS_fast_rvm.m`, so we do not claim exact code
-parity.
+This is **not an exact numerical reproduction** of the paper because the authors' own
+localization code and sparse-stage glue are not available here. The paper adopts BCS
+through a fast RVM implementation. BasinLoc's default front end now follows the public
+Ji/Xue/Carin `BCS_fast_rvm.m` semantics closely: the reference first-basis
+initialization, fixed `sigma2` during sequential basis selection, Tipping--Faul
+add/re-estimate/delete updates, the reference stopping rule, and signed active weights
+zero-padded back to the full grid.
 
 The simultaneous ARD/BCS-EM solver and the older globally-scaled non-negative FISTA
 solver remain explicit diagnostics/ablations rather than the default scientific path.
@@ -61,8 +61,9 @@ Most importantly, Eq. (23) is now applied **literally**:
 Thr = max(s_hat) - std(s_hat)
 ```
 
-There is no top-K or top-6K rescue. If fewer than K candidates survive, the scientific
-pipeline records a `sparse_threshold_failure`. The realization stays in the denominator
+For MATLAB compatibility, `std(s_hat)` uses sample normalization (`N-1`, NumPy
+`ddof=1`). There is no top-K or top-6K rescue. If fewer than K candidates survive, the
+scientific pipeline records a `sparse_threshold_failure`. The realization stays in the denominator
 through `valid_run_rate` / `sparse_threshold_failure_rate`; it is not silently converted
 into a different algorithm.
 
@@ -122,3 +123,6 @@ available; the default is `bcs_fast_rvm`. A larger finite run should only be att
 after the sparse front-end is understood and the quick output shows an acceptable
 `sparse_threshold_failure_rate`. Increasing Monte-Carlo count must not be used to hide a
 reproduction mismatch.
+
+
+See `docs/MULTISOURCE_BCS_THRESHOLD_AUDIT.md` for the solver/threshold audit and the paper-level ambiguity found during reproduction.

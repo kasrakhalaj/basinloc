@@ -29,8 +29,10 @@ if str(ROOT) not in sys.path:
 
 from src.multisource import (
     MultiSourceConfig,
+    adaptive_candidate_mask,
     localization_dictionary,
     regular_grid,
+    simulate_scene,
     sparse_recovery_bcs_em,
     sparse_recovery_bcs_fast_rvm,
     sparse_recovery_fista,
@@ -115,16 +117,15 @@ def _threshold_stats(weights: np.ndarray, k: int) -> dict:
     eps = max(1e-15, 1e-12 * mx)
     positive = s[s > eps]
 
-    # Literal paper reading on the full N-vector. NumPy's ddof=0 is retained as the
-    # historical implementation, while ddof=1 is reported separately because the
-    # paper's simulations were performed in MATLAB and this lets us audit the
-    # normalization convention without silently changing the main algorithm.
+    # Literal paper reading on the full N-vector. The paper's experiments are in
+    # MATLAB, whose std(vector) default uses N-1 normalization. Therefore ddof=1 is
+    # the primary reproduction semantics; ddof=0 is retained only as a historical audit.
     std_full_ddof0 = float(np.std(s, ddof=0))
     std_full_ddof1 = float(np.std(s, ddof=1)) if len(s) > 1 else 0.0
-    threshold = float(mx - std_full_ddof0)
+    threshold = float(mx - std_full_ddof1)
     mask = s >= threshold
-    threshold_ddof1 = float(mx - std_full_ddof1)
-    mask_ddof1 = s >= threshold_ddof1
+    threshold_ddof0 = float(mx - std_full_ddof0)
+    mask_ddof0 = s >= threshold_ddof0
 
     # Diagnostic-only alternative semantics: compute std only over recovered positive
     # coefficients.  The paper does NOT explicitly say to do this; reporting it helps
@@ -155,15 +156,15 @@ def _threshold_stats(weights: np.ndarray, k: int) -> dict:
         "top10_indices": [int(x) for x in order[: min(10, len(s))]],
         "top10_weights": [float(x) for x in top],
         "threshold_semantics_audit": {
-            "full_vector_ddof0": {
-                "std": std_full_ddof0,
+            "full_vector_ddof1_paper_matlab": {
+                "std": std_full_ddof1,
                 "threshold": threshold,
                 "candidate_count": int(mask.sum()),
             },
-            "full_vector_ddof1": {
-                "std": std_full_ddof1,
-                "threshold": threshold_ddof1,
-                "candidate_count": int(mask_ddof1.sum()),
+            "full_vector_ddof0_historical": {
+                "std": std_full_ddof0,
+                "threshold": threshold_ddof0,
+                "candidate_count": int(mask_ddof0.sum()),
             },
             "positive_only_ddof0_diagnostic": {
                 "std": std_positive_ddof0,
@@ -177,7 +178,7 @@ def _threshold_stats(weights: np.ndarray, k: int) -> dict:
             },
             "kth_weight": kth,
             "minimum_std_needed_to_retain_kth_weight": required_std_for_k,
-            "full_ddof0_std_margin_vs_required": std_full_ddof0 - required_std_for_k,
+            "full_ddof1_std_margin_vs_required": std_full_ddof1 - required_std_for_k,
         },
     }
 
@@ -217,7 +218,7 @@ def _solver_case(
             signed_active_std1 = float(np.std(signed_active, ddof=1)) if len(signed_active) > 1 else 0.0
             signed_max = float(np.max(signed_arr))
             row["signed_posterior_threshold_audit"] = signed_stats
-            row["signed_active_only_threshold_audit"] = {
+            row["signed_active_only_threshold_audit_diagnostic"] = {
                 "active_count": int(len(signed_active)),
                 "std_ddof0": signed_active_std0,
                 "candidate_count_ddof0": int(np.count_nonzero(signed_arr >= signed_max - signed_active_std0)),
@@ -230,6 +231,68 @@ def _solver_case(
             )
         rows.append(row)
     return rows
+
+
+def _ideal_power_range_audit(cfg: MultiSourceConfig, trials: int = 20000) -> dict:
+    """How often Eq. (23) retains K entries for a perfect K-sparse power vector."""
+    rng = np.random.default_rng(SEED + 1001)
+    counts = np.zeros(cfg.n_sources + 1, dtype=int)
+    pass_count = 0
+    for _ in range(int(trials)):
+        powers = rng.uniform(cfg.power_low_mw, cfg.power_high_mw, cfg.n_sources)
+        s = np.zeros(cfg.grid_points, dtype=float)
+        s[: cfg.n_sources] = powers
+        count = int(adaptive_candidate_mask(s, cfg.n_sources).sum())
+        counts[min(count, cfg.n_sources)] += 1
+        pass_count += int(count >= cfg.n_sources)
+    return {
+        "trials": int(trials),
+        "power_distribution_mw": [cfg.power_low_mw, cfg.power_high_mw],
+        "candidate_count_histogram_capped_at_k": {
+            str(i): int(counts[i]) for i in range(1, cfg.n_sources + 1)
+        },
+        "passes_k_rate": float(pass_count / max(int(trials), 1)),
+        "fails_k_rate": float(1.0 - pass_count / max(int(trials), 1)),
+    }
+
+
+def _reference_bcs_monte_carlo(cfg: MultiSourceConfig, trials: int = 20) -> dict:
+    """Small reproducible stress test of final-paper Eq. (23) after reference BCS."""
+    rng = np.random.default_rng(SEED + 2002)
+    grid = regular_grid(cfg)
+    candidate_counts: list[int] = []
+    active_counts: list[int] = []
+    residual_ratios: list[float] = []
+    iterations: list[int] = []
+
+    for _ in range(int(trials)):
+        scene = simulate_scene(cfg, rng)
+        Phi = localization_dictionary(scene.sensors, grid, cfg.path_loss_exponent)
+        result = sparse_recovery_bcs_fast_rvm(
+            scene.observed_rss_linear,
+            Phi,
+            max_iter=cfg.bcs_max_iter,
+            tol=cfg.bcs_tol,
+            initial_noise_fraction=cfg.bcs_initial_noise_fraction,
+        )
+        count = int(adaptive_candidate_mask(result.weights, cfg.n_sources).sum())
+        candidate_counts.append(count)
+        active_counts.append(int(result.active_count))
+        residual_ratios.append(
+            float(result.residual_norm / max(np.linalg.norm(scene.observed_rss_linear), 1e-15))
+        )
+        iterations.append(int(result.iterations))
+
+    passed = sum(c >= cfg.n_sources for c in candidate_counts)
+    return {
+        "trials": int(trials),
+        "candidate_counts": candidate_counts,
+        "passes_k": int(passed),
+        "passes_k_rate": float(passed / max(int(trials), 1)),
+        "median_active_count": float(np.median(active_counts)) if active_counts else float("nan"),
+        "median_residual_ratio": float(np.median(residual_ratios)) if residual_ratios else float("nan"),
+        "median_solver_iterations": float(np.median(iterations)) if iterations else float("nan"),
+    }
 
 
 def run() -> dict:
@@ -298,19 +361,24 @@ def run() -> dict:
     ideal = np.zeros(cfg.grid_points, dtype=float)
     ideal[on_idx] = powers
     ideal_stats = _threshold_stats(ideal, cfg.n_sources)
+    ideal_power_range_audit = _ideal_power_range_audit(cfg, trials=20000)
+    reference_bcs_mc = _reference_bcs_monte_carlo(cfg, trials=20)
 
     return {
         "meta": {
             "purpose": "isolate sparse-recovery coefficient shape before K-means/ML",
             "seed": SEED,
             "config": asdict(cfg),
-            "paper_threshold": "Thr = max(s_hat) - std(s_hat)",
-            "guardrail": "diagnostic only; this does not claim an exact MATLAB BCS_fast_rvm reproduction",
+            "paper_threshold": "Thr = max(s_hat) - std(s_hat); MATLAB std uses N-1 normalization",
+            "bcs_semantics": "reference-semantics port of Ji/Xue/Carin BCS_fast_rvm.m; fixed sigma2 during basis selection; signed full zero-padded weights",
+            "guardrail": "active-only and positive-only threshold variants are diagnostics only, never the scientific path",
         },
         "ideal_exact_k_sparse_threshold": {
             "nonzero_powers_mw": [float(x) for x in powers],
             **ideal_stats,
         },
+        "ideal_power_range_monte_carlo": ideal_power_range_audit,
+        "reference_bcs_monte_carlo": reference_bcs_mc,
         "rows": rows,
     }
 
@@ -344,17 +412,21 @@ def main() -> None:
             "solver_active_count": row["solver_active_count"],
             "positive_nonzero_count": row["positive_nonzero_count"],
             "candidate_count": row["candidate_count"],
-            "candidate_count_full_ddof1": row["threshold_semantics_audit"]["full_vector_ddof1"]["candidate_count"],
+            "candidate_count_full_ddof1": row["threshold_semantics_audit"]["full_vector_ddof1_paper_matlab"]["candidate_count"],
             "candidate_count_positive_only_ddof0": row["threshold_semantics_audit"]["positive_only_ddof0_diagnostic"]["candidate_count"],
             "candidate_count_positive_only_ddof1": row["threshold_semantics_audit"]["positive_only_ddof1_diagnostic"]["candidate_count"],
-            "std_margin_for_k": row["threshold_semantics_audit"]["full_ddof0_std_margin_vs_required"],
+            "std_margin_for_k": row["threshold_semantics_audit"]["full_ddof1_std_margin_vs_required"],
             "signed_candidate_count": (row.get("signed_posterior_threshold_audit") or {}).get("candidate_count"),
-            "signed_active_candidate_count_ddof1": (row.get("signed_active_only_threshold_audit") or {}).get("candidate_count_ddof1"),
+            "signed_active_candidate_count_ddof1": (row.get("signed_active_only_threshold_audit_diagnostic") or {}).get("candidate_count_ddof1"),
             "signed_residual_ratio": row.get("signed_residual_ratio"),
             "second_to_max": row["second_to_max"],
             "third_to_max": row["third_to_max"],
             "top3_distance_m": row["top10_distance_to_nearest_true_source_m"][:3],
         }, allow_nan=True))
+    print("\nideal random-power Eq.23 audit:")
+    print(json.dumps(result["ideal_power_range_monte_carlo"], indent=2, allow_nan=True))
+    print("\nreference BCS + full-vector Eq.23 Monte Carlo:")
+    print(json.dumps(result["reference_bcs_monte_carlo"], indent=2, allow_nan=True))
     print(f"\nWrote {path}")
 
 

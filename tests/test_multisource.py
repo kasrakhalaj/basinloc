@@ -75,6 +75,32 @@ def test_eq23_can_keep_only_strongest_even_for_true_three_sparse_unequal_powers(
     assert mask[300]
 
 
+def test_eq23_uses_matlab_sample_standard_deviation():
+    s = np.array([0.0, 0.0, 4.0, 7.0])
+    expected_thr = float(np.max(s) - np.std(s, ddof=1))
+    historical_thr = float(np.max(s) - np.std(s, ddof=0))
+    mask = adaptive_candidate_mask(s, n_sources=2)
+    np.testing.assert_array_equal(mask, s >= expected_thr)
+    assert not np.array_equal(s >= expected_thr, s >= historical_thr)
+
+
+def test_bcs_fast_rvm_preserves_signed_reference_weights_without_clipping():
+    A = np.eye(5)
+    true = np.array([2.0, 0.0, -1.0, 0.0, 0.0])
+    result = sparse_recovery_bcs_fast_rvm(
+        true,
+        A,
+        max_iter=500,
+        tol=1e-8,
+        coefficient_scale=1.0,
+        initial_noise_fraction=1e-4,
+    )
+    assert result.weights[2] < 0.0
+    np.testing.assert_allclose(result.weights[[0, 2]], true[[0, 2]], atol=2e-3, rtol=2e-3)
+    assert result.active_indices == (0, 2)
+    np.testing.assert_allclose(result.signed_weights, result.weights)
+
+
 def test_bcs_fast_rvm_recovers_simple_sparse_identity_signal():
     A = np.eye(5)
     true = np.array([2.0, 0.0, 1.0, 0.0, 0.0])

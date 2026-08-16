@@ -11,14 +11,13 @@ This module implements the core mechanism in Chu et al.,
 * Fenton-Wilkinson approximate ML refinement,
 * optional sparse-dictionary updating (SDU).
 
-It is a structural reproduction, not a byte-for-byte implementation of the paper.
-The paper adopts Bayesian Compressive Sensing (BCS) with a fast RVM implementation.
-BasinLoc's default sparse stage is a Python reimplementation of the Tipping--Faul
-sequential marginal-likelihood RVM algorithm used by the Ji/Xue/Carin BCS code family.
-It performs the characteristic add/re-estimate/delete basis updates, but it is *not* a
-line-for-line transliteration of the authors' MATLAB ``BCS_fast_rvm.m``.  The older
-simultaneous ARD/BCS-EM and a globally-scaled non-negative FISTA solver remain available
-only as explicit diagnostics/ablations.
+It is a structural reproduction of the localization paper, but the default BCS front
+end now follows the public Ji/Xue/Carin ``BCS_fast_rvm.m`` reference semantics closely:
+the same first-basis initialization, fixed noise variance during basis selection,
+Tipping--Faul add/re-estimate/delete updates, stopping rule, and signed active weights
+zero-padded back to the full grid. The older simultaneous ARD/BCS-EM and a
+globally-scaled non-negative FISTA solver remain available only as explicit
+diagnostics/ablations.
 
 The paper's adaptive threshold is applied literally with no silent top-K rescue.  If
 the sparse stage cannot supply K candidates, callers receive a structured failure so
@@ -55,8 +54,10 @@ class MultiSourceConfig:
     sdu_iterations: int = 7
     fista_max_iter: int = 2500
     fista_tol: float = 1e-8
-    bcs_max_iter: int = 250
-    bcs_tol: float = 1e-6
+    # Ji/Xue/Carin BCS_fast_rvm.m uses at most 10,000 basis actions and
+    # recommends eta=1e-8 for the marginal-likelihood stopping test.
+    bcs_max_iter: int = 10000
+    bcs_tol: float = 1e-8
     bcs_alpha_max: float = 1e12
     bcs_damping: float = 0.35
     bcs_initial_noise_fraction: float = 1e-2
@@ -142,6 +143,8 @@ class SparseRecoveryResult:
     residual_norm: float
     active_count: int
     signed_weights: np.ndarray | None = None
+    active_indices: tuple[int, ...] = ()
+    noise_variance: float = float("nan")
 
 
 class SparseCandidateError(RuntimeError):
@@ -337,200 +340,240 @@ def sparse_recovery_bcs_fast_rvm(
     observed: np.ndarray,
     dictionary: np.ndarray,
     *,
-    max_iter: int = 250,
-    tol: float = 1e-6,
+    max_iter: int = 10000,
+    tol: float = 1e-8,
     coefficient_scale: float = 1.0,
     initial_noise_fraction: float = 1e-2,
-    noise_update_interval: int = 5,
-    noise_damping: float = 0.25,
 ) -> SparseRecoveryResult:
-    """Sequential fast-RVM Bayesian compressive sensing.
+    """Reference-semantics port of Ji/Xue/Carin ``BCS_fast_rvm.m``.
 
-    This is a faithful algorithmic reimplementation of the fast marginal-likelihood
-    strategy of Tipping & Faul (2003), the algorithmic family used by Ji et al.'s
-    ``BCS_fast_rvm`` code.  At each step one basis is added, re-estimated, or deleted
-    according to its exact one-dimensional marginal-likelihood improvement.
+    The target localization paper explicitly says that its sparse stage adopts BCS.
+    This routine follows Shihao Ji's public MATLAB reference implementation:
 
-    The implementation deliberately recomputes the small observation covariance after
-    each action instead of reproducing the MATLAB rank-one bookkeeping.  That makes the
-    code easier to audit while preserving the same sequential evidence criterion.
-    Dictionary columns are normalized only as an internal reparameterization; recovered
-    coefficients are transformed back to physical power units before returning.
+    * initialize the first relevance vector from ``(Phi.T @ t)^2 / ||phi_j||^2``;
+    * keep the supplied noise variance fixed during sequential basis selection;
+    * use the Tipping--Faul add/re-estimate/delete marginal-likelihood formulas;
+    * stop with the MATLAB code's relative marginal-likelihood criterion;
+    * return the signed posterior mean on the full, zero-padded grid support.
 
-    The source powers are physically non-negative, so Eq. (23) receives the positive
-    part of the posterior mean.  Evidence learning itself remains an unconstrained
-    Gaussian RVM, as in standard BCS/RVM regression.
+    ``initial_noise_fraction=1e-2`` corresponds to the reference recommendation
+    ``sigma2 = std(t)^2 / 1e2`` for noisy/non-exactly-sparse data. NumPy uses
+    ``ddof=1`` because MATLAB ``std(t)`` is normalized by N-1 by default.
+
+    ``coefficient_scale`` is retained only for API compatibility with older BasinLoc
+    revisions. The reference algorithm is run on the raw dictionary and observations;
+    no per-column normalization, global coefficient rescaling, or post-hoc positivity
+    clipping is applied.
     """
-    y_raw = np.asarray(observed, dtype=float).reshape(-1)
-    A_raw = np.atleast_2d(np.asarray(dictionary, dtype=float))
-    if A_raw.shape[0] != len(y_raw):
+    t = np.asarray(observed, dtype=float).reshape(-1)
+    Phi = np.atleast_2d(np.asarray(dictionary, dtype=float))
+    if Phi.shape[0] != len(t):
         raise ValueError("dictionary row count must equal number of observations")
-    if not np.all(np.isfinite(A_raw)) or not np.all(np.isfinite(y_raw)):
+    if not np.all(np.isfinite(Phi)) or not np.all(np.isfinite(t)):
         raise ValueError("BCS inputs must be finite")
     if coefficient_scale <= 0 or not np.isfinite(coefficient_scale):
         raise ValueError("coefficient_scale must be finite and positive")
     if max_iter <= 0 or tol <= 0:
         raise ValueError("max_iter and tol must be positive")
-    if noise_update_interval <= 0:
-        raise ValueError("noise_update_interval must be positive")
-    if not 0.0 < noise_damping <= 1.0:
-        raise ValueError("noise_damping must be in (0,1]")
+    if not 0.0 < initial_noise_fraction < 1.0:
+        raise ValueError("initial_noise_fraction must be in (0,1)")
 
-    # q = s / coefficient_scale and y = y_raw / ||y_raw|| give y ~= B q.
-    # Per-column normalization below is a pure change of variables v_j=c_j*q_j.
-    y_scale = max(float(np.linalg.norm(y_raw)), 1e-15)
-    B = A_raw * (float(coefficient_scale) / y_scale)
-    y = y_raw / y_scale
-    col_norm = np.linalg.norm(B, axis=0)
-    safe = col_norm > 1e-15
-    if not np.any(safe):
+    n_obs, n_basis = Phi.shape
+    if n_obs < 2:
+        raise ValueError("BCS_fast_rvm requires at least two observations")
+
+    phi2 = np.sum(Phi * Phi, axis=0)
+    usable = phi2 > np.finfo(float).tiny
+    if not np.any(usable):
+        zeros = np.zeros(n_basis, dtype=float)
         return SparseRecoveryResult(
-            weights=np.zeros(B.shape[1], dtype=float),
+            weights=zeros,
             solver="bcs_fast_rvm",
             iterations=0,
-            residual_norm=float(np.linalg.norm(y_raw)),
+            residual_norm=float(np.linalg.norm(t)),
             active_count=0,
+            signed_weights=zeros.copy(),
+            active_indices=(),
+            noise_variance=float("nan"),
         )
-    Phi = np.zeros_like(B)
-    Phi[:, safe] = B[:, safe] / col_norm[safe]
-    m, n = Phi.shape
 
-    sigma2 = max(
-        float(initial_noise_fraction) * float(np.dot(y, y)) / max(m, 1),
-        1e-12,
-    )
-    active = np.zeros(n, dtype=bool)
-    alpha = np.full(n, np.inf, dtype=float)
-    eye_m = np.eye(m, dtype=float)
+    sample_var = float(np.std(t, ddof=1) ** 2)
+    sigma2 = max(float(initial_noise_fraction) * sample_var, np.finfo(float).tiny)
+    phit = Phi.T @ t
+    ratio = np.full(n_basis, -np.inf, dtype=float)
+    ratio[usable] = (phit[usable] ** 2) / phi2[usable]
+    first = int(np.argmax(ratio))
+    max_ratio = float(ratio[first])
+
+    if not np.isfinite(max_ratio) or max_ratio <= sigma2:
+        raise RuntimeError(
+            "BCS_fast_rvm reference initialization requires "
+            "max((Phi.T t)^2/||phi||^2) > sigma2; reduce initial_noise_fraction"
+        )
+
+    # MATLAB reference initialization.
+    index: list[int] = [first]
+    alpha = np.array([phi2[first] / (max_ratio - sigma2)], dtype=float)
+    phi = Phi[:, [first]].copy()
+    hessian = float(alpha[0] + phi2[first] / sigma2)
+    Sig = np.array([[1.0 / hessian]], dtype=float)
+    mu = np.array([Sig[0, 0] * phit[first] / sigma2], dtype=float)
+    left = (Phi.T @ phi[:, 0]) / sigma2
+    S = phi2 / sigma2 - Sig[0, 0] * left * left
+    Q = phit / sigma2 - Sig[0, 0] * phit[first] / sigma2 * left
+
+    ml_history: list[float] = []
     iterations = 0
-    last_noise_update = -noise_update_interval
+    tiny = np.finfo(float).tiny
 
-    def _covariance_solve():
-        idx = np.flatnonzero(active)
-        C = sigma2 * eye_m
-        if len(idx):
-            C = C + (Phi[:, idx] / alpha[idx][None, :]) @ Phi[:, idx].T
-        jitter = max(1e-14, 1e-12 * float(np.trace(C)) / max(m, 1))
-        Cj = C + jitter * eye_m
-        try:
-            inv_y = np.linalg.solve(Cj, y)
-            inv_phi = np.linalg.solve(Cj, Phi)
-        except np.linalg.LinAlgError:
-            inv = np.linalg.pinv(Cj, rcond=1e-12)
-            inv_y = inv @ y
-            inv_phi = inv @ Phi
-        return idx, inv_y, inv_phi
+    for count in range(1, max_iter + 1):
+        iterations = count
+        active_idx = np.asarray(index, dtype=int)
+        s_vec = S.copy()
+        q_vec = Q.copy()
 
-    def _posterior():
-        idx = np.flatnonzero(active)
-        if not len(idx):
-            return idx, np.empty(0), np.empty((0, 0))
-        P = Phi[:, idx]
-        precision = np.diag(alpha[idx]) + (P.T @ P) / sigma2
-        try:
-            Sigma = np.linalg.inv(precision)
-        except np.linalg.LinAlgError:
-            Sigma = np.linalg.pinv(precision, rcond=1e-12)
-        mu = (Sigma @ (P.T @ y)) / sigma2
-        return idx, mu, Sigma
+        denom = alpha - S[active_idx]
+        if np.any(np.abs(denom) <= tiny):
+            raise RuntimeError("BCS_fast_rvm encountered singular alpha-S")
 
-    # Start from the empty model.  The same add criterion used later chooses the first
-    # relevance vector; no correlation/top-K initializer is injected.
-    for it in range(1, max_iter + 1):
-        iterations = it
-        idx, Cinv_y, Cinv_phi = _covariance_solve()
-        S = np.sum(Phi * Cinv_phi, axis=0)
-        Q = Phi.T @ Cinv_y
-        S = np.maximum(S, 1e-18)
+        s_vec[active_idx] = alpha * S[active_idx] / denom
+        q_vec[active_idx] = alpha * Q[active_idx] / denom
+        theta = q_vec * q_vec - s_vec
 
-        s = S.copy()
-        q = Q.copy()
-        if len(idx):
-            denom = alpha[idx] - S[idx]
-            # The exact identity requires alpha-S>0.  Near-zero values only arise from
-            # floating-point cancellation in highly coherent dictionaries.
-            denom = np.maximum(denom, 1e-14 * np.maximum(alpha[idx], 1.0))
-            s[idx] = alpha[idx] * S[idx] / denom
-            q[idx] = alpha[idx] * Q[idx] / denom
+        ml = np.full(n_basis, -np.inf, dtype=float)
+        positive_theta = np.flatnonzero(theta > 0.0)
+        position = {basis: pos for pos, basis in enumerate(index)}
 
-        theta = q * q - s
-        proposed_alpha = np.full(n, np.inf, dtype=float)
-        eligible = theta > max(1e-14, tol * 1e-3)
-        proposed_alpha[eligible] = (s[eligible] * s[eligible]) / theta[eligible]
+        # Re-estimate active bases with theta > 0.
+        ire = np.asarray([j for j in positive_theta if j in position], dtype=int)
+        if ire.size:
+            which = np.asarray([position[int(j)] for j in ire], dtype=int)
+            Alpha = s_vec[ire] ** 2 / theta[ire]
+            delta = (alpha[which] - Alpha) / (Alpha * alpha[which])
+            arg = 1.0 + S[ire] * delta
+            valid = arg > 0.0
+            values = np.full(ire.size, -np.inf, dtype=float)
+            values[valid] = (
+                Q[ire[valid]] ** 2 * delta[valid] / arg[valid]
+                - np.log(arg[valid])
+            )
+            ml[ire] = values
 
-        delta = np.full(n, -np.inf, dtype=float)
-        # l_i(alpha) in Tipping--Faul's decomposition; l_i(infinity)=0.
-        def contribution(a, ss, qq):
-            if not np.isfinite(a) or a <= 0 or ss <= 0:
-                return 0.0
-            return 0.5 * (np.log(a / (a + ss)) + (qq * qq) / (a + ss))
+        # Add inactive bases with theta > 0.
+        iad = np.asarray([j for j in positive_theta if j not in position], dtype=int)
+        if iad.size:
+            valid = (S[iad] > 0.0) & (Q[iad] != 0.0)
+            values = np.full(iad.size, -np.inf, dtype=float)
+            ii = iad[valid]
+            values[valid] = (
+                (Q[ii] ** 2 - S[ii]) / S[ii]
+                + np.log(S[ii] / (Q[ii] ** 2))
+            )
+            ml[iad] = values
 
-        inactive = ~active & safe
-        add_idx = np.flatnonzero(inactive & eligible)
-        for j in add_idx:
-            delta[j] = contribution(proposed_alpha[j], s[j], q[j])
+        # Delete active bases with theta <= 0.
+        nonpositive_theta = np.flatnonzero(theta <= 0.0)
+        ide = np.asarray([j for j in nonpositive_theta if j in position], dtype=int)
+        if ide.size:
+            which = np.asarray([position[int(j)] for j in ide], dtype=int)
+            arg = 1.0 - S[ide] / alpha[which]
+            valid = (arg > 0.0) & ((S[ide] - alpha[which]) != 0.0)
+            values = np.full(ide.size, -np.inf, dtype=float)
+            values[valid] = (
+                Q[ide[valid]] ** 2
+                / (S[ide[valid]] - alpha[which[valid]])
+                - np.log(arg[valid])
+            )
+            ml[ide] = values
 
-        for j in idx:
-            old_l = contribution(alpha[j], s[j], q[j])
-            if eligible[j]:
-                delta[j] = contribution(proposed_alpha[j], s[j], q[j]) - old_l
-            elif len(idx) > 1:
-                delta[j] = -old_l
-
-        j = int(np.argmax(delta))
-        best_delta = float(delta[j])
-        action_taken = False
-        if np.isfinite(best_delta) and best_delta > tol:
-            if not active[j]:
-                active[j] = True
-                alpha[j] = proposed_alpha[j]
-            elif eligible[j]:
-                alpha[j] = proposed_alpha[j]
-            else:
-                active[j] = False
-                alpha[j] = np.inf
-            action_taken = True
-
-        # Ji-style BCS estimates noise rather than assuming it known.  Updating it much
-        # less frequently than the basis actions preserves the sequential character and
-        # avoids chasing coherent atoms.
-        if np.any(active) and (it - last_noise_update >= noise_update_interval):
-            aidx, mu, Sigma = _posterior()
-            P = Phi[:, aidx]
-            gamma = np.clip(1.0 - alpha[aidx] * np.diag(Sigma), 0.0, 1.0)
-            resid = y - P @ mu
-            denom_noise = max(float(m) - float(np.sum(gamma)), 1.0)
-            target_sigma2 = max(float(np.dot(resid, resid)) / denom_noise, 1e-12)
-            # Keep the estimate below total normalized observation energy.
-            max_sigma2 = max(float(np.dot(y, y)) / max(m, 1), 1e-12)
-            target_sigma2 = min(target_sigma2, max_sigma2)
-            old_sigma2 = sigma2
-            sigma2 = float(np.exp(
-                (1.0 - noise_damping) * np.log(max(sigma2, 1e-18))
-                + noise_damping * np.log(target_sigma2)
-            ))
-            last_noise_update = it
-            noise_changed = abs(np.log(sigma2) - np.log(max(old_sigma2, 1e-18))) > tol
-        else:
-            noise_changed = False
-
-        if not action_taken and not noise_changed:
+        chosen = int(np.argmax(ml))
+        best_ml = float(ml[chosen])
+        if not np.isfinite(best_ml):
             break
 
-    aidx, mu, _ = _posterior()
-    signed_physical = np.zeros(n, dtype=float)
-    if len(aidx):
-        q_coeff = mu / col_norm[aidx]
-        signed_physical[aidx] = q_coeff * float(coefficient_scale)
-    physical = np.maximum(signed_physical, 0.0)
-    residual_norm = float(np.linalg.norm(A_raw @ physical - y_raw))
+        ml_history.append(best_ml)
+        if (
+            count > 2
+            and len(ml_history) >= 2
+            and abs(ml_history[-1] - ml_history[-2])
+            < abs(ml_history[-1] - ml_history[0]) * tol
+        ):
+            break
+
+        which = position.get(chosen)
+        if theta[chosen] > 0.0:
+            Alpha = float(s_vec[chosen] ** 2 / theta[chosen])
+
+            if which is not None:  # re-estimate
+                Sigii = float(Sig[which, which])
+                mui = float(mu[which])
+                Sigi = Sig[:, which].copy()
+                delta = Alpha - float(alpha[which])
+                kappa = delta / (1.0 + Sigii * delta)
+                mu = mu - kappa * mui * Sigi
+                Sig = Sig - kappa * np.outer(Sigi, Sigi)
+                comm = (Phi.T @ (phi @ Sigi)) / sigma2
+                S = S + kappa * comm * comm
+                Q = Q + kappa * mui * comm
+                alpha[which] = Alpha
+
+            else:  # add
+                phii = Phi[:, chosen]
+                Sigii = 1.0 / (Alpha + S[chosen])
+                mui = Sigii * Q[chosen]
+                comm1 = (Sig @ (phi.T @ phii)) / sigma2
+                ei = phii - phi @ comm1
+                off = -Sigii * comm1
+                Sig = np.block([
+                    [Sig + Sigii * np.outer(comm1, comm1), off[:, None]],
+                    [off[None, :], np.array([[Sigii]])],
+                ])
+                mu = np.concatenate([mu - mui * comm1, [mui]])
+                comm2 = (Phi.T @ ei) / sigma2
+                S = S - Sigii * comm2 * comm2
+                Q = Q - mui * comm2
+                index.append(chosen)
+                alpha = np.concatenate([alpha, [Alpha]])
+                phi = np.column_stack([phi, phii])
+
+        elif which is not None:  # delete
+            if len(index) == 1:
+                break
+            Sigii = float(Sig[which, which])
+            mui = float(mu[which])
+            Sigi = Sig[:, which].copy()
+            Sig = Sig - np.outer(Sigi, Sigi) / Sigii
+            Sig = np.delete(np.delete(Sig, which, axis=0), which, axis=1)
+            mu = mu - (mui / Sigii) * Sigi
+            mu = np.delete(mu, which)
+            comm = (Phi.T @ (phi @ Sigi)) / sigma2
+            S = S + comm * comm / Sigii
+            Q = Q + (mui / Sigii) * comm
+            index.pop(which)
+            alpha = np.delete(alpha, which)
+            phi = np.delete(phi, which, axis=1)
+
+    full = np.zeros(n_basis, dtype=float)
+    used = np.asarray(index, dtype=int)
+    full[used] = mu
+
+    residual = t - phi @ mu
+    noise_denom = float(n_obs - len(index) + alpha @ np.diag(Sig))
+    sigma2_reestimated = (
+        float(np.dot(residual, residual)) / noise_denom
+        if noise_denom > tiny
+        else float("nan")
+    )
+
     return SparseRecoveryResult(
-        weights=physical,
+        weights=full,
         solver="bcs_fast_rvm",
         iterations=iterations,
-        residual_norm=residual_norm,
-        active_count=int(len(aidx)),
-        signed_weights=signed_physical,
+        residual_norm=float(np.linalg.norm(Phi @ full - t)),
+        active_count=int(len(used)),
+        signed_weights=full.copy(),
+        active_indices=tuple(int(j) for j in used),
+        noise_variance=sigma2_reestimated,
     )
 
 def sparse_recovery_bcs_em(
@@ -707,7 +750,8 @@ def adaptive_candidate_mask(sparse_weights: np.ndarray, n_sources: int) -> np.nd
     s = np.asarray(sparse_weights, dtype=float).reshape(-1)
     if len(s) < n_sources:
         raise ValueError("sparse vector is shorter than number of sources")
-    thr = float(np.max(s) - np.std(s))
+    std = float(np.std(s, ddof=1)) if len(s) > 1 else 0.0
+    thr = float(np.max(s) - std)
     return s >= thr
 
 
@@ -718,9 +762,11 @@ def _sparse_threshold_diagnostics(
     solver: str = "",
 ) -> tuple[float, np.ndarray, int]:
     s = np.asarray(sparse_weights, dtype=float).reshape(-1)
-    thr = float(np.max(s) - np.std(s))
+    std = float(np.std(s, ddof=1)) if len(s) > 1 else 0.0
+    thr = float(np.max(s) - std)
     mask = s >= thr
-    nonzero = int(np.count_nonzero(s > max(1e-15, 1e-12 * float(np.max(s)))))
+    scale = max(float(np.max(np.abs(s))), 1.0)
+    nonzero = int(np.count_nonzero(np.abs(s) > max(1e-15, 1e-12 * scale)))
     if int(mask.sum()) < n_sources:
         raise SparseCandidateError(
             thr, int(mask.sum()), nonzero, n_sources, solver=solver
@@ -745,11 +791,11 @@ def weighted_cluster_centers(
         members = labels == cid
         if not np.any(members):
             raise RuntimeError(f"empty K-means cluster {cid}")
-        ww = np.maximum(w[members], 0.0)
-        if float(ww.sum()) <= 0.0:
-            centers[cid] = p[members].mean(axis=0)
-        else:
-            centers[cid] = np.average(p[members], axis=0, weights=ww)
+        ww = w[members]
+        denom = float(np.sum(ww))
+        if abs(denom) <= 1e-15 * max(1.0, float(np.sum(np.abs(ww)))):
+            raise RuntimeError(f"Eq. (24) weighted center is undefined for cluster {cid}")
+        centers[cid] = np.sum(p[members] * ww[:, None], axis=0) / denom
     return centers
 
 
@@ -903,12 +949,16 @@ def refine_ml_slsqp(
 def _replace_weak_grid_points(grid: np.ndarray, sparse_weights: np.ndarray, positions: np.ndarray) -> np.ndarray:
     new_grid = np.asarray(grid, dtype=float).copy()
     s = np.asarray(sparse_weights, dtype=float).reshape(-1)
-    positive = np.flatnonzero(s > max(1e-15, 1e-12 * float(np.max(s))))
+    scale = max(float(np.max(np.abs(s))), 1.0)
+    active = np.flatnonzero(np.abs(s) > max(1e-15, 1e-12 * scale))
     k = len(positions)
-    if len(positive) >= k:
-        drop = positive[np.argsort(s[positive])[:k]]
+    if len(active) >= k:
+        # The paper assumes power-like non-negative sparse entries. With the signed
+        # reference BCS posterior, absolute magnitude is the consistent notion of
+        # "weakest non-zero contribution" for the SDU replacement step.
+        drop = active[np.argsort(np.abs(s[active]))[:k]]
     else:
-        drop = np.argsort(s)[:k]
+        drop = np.argsort(np.abs(s))[:k]
     new_grid[drop] = np.asarray(positions, dtype=float)
     return new_grid
 
