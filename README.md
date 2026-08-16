@@ -13,11 +13,13 @@ For RSS localization with known channel parameters:
 > three-IPOPT-solve budget, and how do both compare with a published two-step RSS
 > estimator?**
 
-The headline comparison has exactly three methods:
+The focused comparison has three core methods plus one centroid diagnostic:
 
 - **Prescreen Top-3** — 50 LHS candidates -> objective score -> best 3 -> IPOPT.
-- **Prescreen + K-means** — same 50 -> keep best 30 -> K-means into 3 -> best sampled
-  member per cluster -> 3 IPOPT solves.
+- **Prescreen + K-means (best member)** — same 50 -> keep best 30 -> K-means into 3 ->
+  best sampled member per cluster -> 3 IPOPT solves.
+- **Prescreen + K-means (centroids)** — same prescreen/clusters -> the 3 geometric
+  centroids themselves -> 3 IPOPT solves; diagnostic of the literal centroid rule.
 - **Hu two-step** — bias-corrected transformed LS + one Gauss--Newton step, following
   Hu et al. (IEEE TSP 2025); no IPOPT.
 

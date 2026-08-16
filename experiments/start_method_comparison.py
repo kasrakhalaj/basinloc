@@ -5,10 +5,12 @@ This is the only headline experiment on the clean research branch.  It compares:
 1. TOP3: objective prescreening only (best 3 of 50 LHS candidates),
 2. PRE+KMEANS3: the same prescreen, then K-means on the 30 survivors and the
    best-cost member of each of three clusters,
-3. HU2STEP: the standalone two-step estimator of Hu et al. (2025): the
+3. PRE+KMEANS-CENTROID3: the same prescreen and K-means, but the three
+   geometric centroids themselves initialize IPOPT (diagnostic ablation),
+4. HU2STEP: the standalone two-step estimator of Hu et al. (2025): the
    bias-corrected transformed LS estimate followed by one Gauss--Newton step.
 
-The first two methods use exactly three IPOPT local solves. HU2STEP is a literature
+The first three methods use exactly three IPOPT local solves. HU2STEP is a literature
 estimator rather than a multistart policy, so its compute is reported separately and
 never disguised as an equal-budget local-search method.
 
@@ -44,7 +46,7 @@ from src.propagation import MeasurementConfig, RssiParams, rssi_mean, simulate_r
 from src.solver import SolveResult, SolverConfig, solve_localization
 
 
-STRATEGIES = ("top3", "prescreen_kmeans3", "hu_two_step")
+STRATEGIES = ("top3", "prescreen_kmeans3", "prescreen_kmeans_centroid3", "hu_two_step")
 
 
 @dataclass(frozen=True)
@@ -200,6 +202,29 @@ def _run_kmeans(cand: CandidateSet, prescreen_wall: float, z: np.ndarray, anchor
                            prescreen_wall + cluster_wall, local_wall, clusters.silhouette)
 
 
+def _run_kmeans_centroids(cand: CandidateSet, prescreen_wall: float, z: np.ndarray, anchors: np.ndarray, cfg: SolverConfig, meas: MeasurementConfig, seed: int) -> StrategyOutcome:
+    """Use the three K-means centroids themselves as IPOPT starts.
+
+    This diagnostic mirrors the literal centroid-start interpretation of K-means.
+    It intentionally uses the same 50 candidates, same 30 survivors, same K=3, and
+    same three-local-solve budget as the best-member K-means ablation.
+    """
+    t0 = time.perf_counter()
+    clusters = cluster_candidates(cand.survivors, k=3, seed=seed)
+    starts = clusters.centroids.copy()
+    cluster_wall = time.perf_counter() - t0
+    best, results, local_wall = _solve_three(starts, z, anchors, cfg, meas)
+    if best is None:
+        return StrategyOutcome(np.full(2, np.nan), np.inf, False, len(cand.points), 3,
+                               sum(max(0, r.n_objective_evals) for r in results),
+                               sum(max(0, r.n_gradient_evals) for r in results),
+                               prescreen_wall + cluster_wall, local_wall, clusters.silhouette)
+    return StrategyOutcome(best.position.copy(), float(best.objective), True, len(cand.points), 3,
+                           sum(max(0, r.n_objective_evals) for r in results),
+                           sum(max(0, r.n_gradient_evals) for r in results),
+                           prescreen_wall + cluster_wall, local_wall, clusters.silhouette)
+
+
 def _run_hu(z: np.ndarray, anchors: np.ndarray, meas: MeasurementConfig) -> StrategyOutcome:
     t0 = time.perf_counter()
     p = hu_two_step_estimator(z, anchors, meas.rssi.p0_dbm, meas.rssi.beta,
@@ -236,7 +261,7 @@ def _summary(records: list[dict]) -> list[dict]:
 def _paired(records: list[dict]) -> list[dict]:
     by = {(r["geometry"], r["trial"], r["strategy"]): r for r in records}
     out: list[dict] = []
-    for strategy in ("prescreen_kmeans3", "hu_two_step"):
+    for strategy in ("prescreen_kmeans3", "prescreen_kmeans_centroid3", "hu_two_step"):
         diffs_regret, diffs_error = [], []
         wins = ties = losses = 0
         for g, t, s in sorted(by):
@@ -285,7 +310,12 @@ def _pct(x: float) -> str:
 
 def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     by = {r["strategy"]: r for r in summary}
-    labels = {"top3": "Prescreen Top-3", "prescreen_kmeans3": "Prescreen + K-means", "hu_two_step": "Hu two-step"}
+    labels = {
+        "top3": "Prescreen Top-3",
+        "prescreen_kmeans3": "Prescreen + K-means (best member)",
+        "prescreen_kmeans_centroid3": "Prescreen + K-means (centroids)",
+        "hu_two_step": "Hu two-step",
+    }
     lines = [
         r"\documentclass[11pt]{article}",
         r"\usepackage[margin=1in]{geometry}",
@@ -297,9 +327,9 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
         r"\date{}",
         r"\begin{document}", r"\maketitle",
         r"\section{Question}",
-        "Under the known-channel RSS model, does K-means add value beyond objective prescreening, and how do both compare with the two-step estimator of Hu et al. (2025)?",
+        "Under the known-channel RSS model, does K-means add value beyond objective prescreening, does using the literal K-means centroids change the result, and how do the multistart methods compare with the two-step estimator of Hu et al. (2025)?",
         r"\section{Design}",
-        f"The study uses {meta['n_geometries']} geometries, {meta['n_trials']} noise realizations per geometry, {meta['n_anchors']} anchors, and a three-IPOPT-solve budget for both multistart methods. Candidate selection uses {meta['candidate_count']} Latin-hypercube points and keeps {meta['survivor_count']} after objective prescreening. The Hu method is a standalone estimator and therefore uses no IPOPT solves.",
+        f"The study uses {meta['n_geometries']} geometries, {meta['n_trials']} noise realizations per geometry, {meta['n_anchors']} anchors, and a three-IPOPT-solve budget for all three multistart methods. Candidate selection uses {meta['candidate_count']} Latin-hypercube points and keeps {meta['survivor_count']} after objective prescreening. The centroid variant is a diagnostic of the literal K-means-centroid start rule. The Hu method is a standalone estimator and therefore uses no IPOPT solves.",
         r"\section{Results}",
         r"\begin{table}[h]\centering",
         r"\caption{Accuracy and empirical best-known objective recovery.}",
@@ -323,7 +353,7 @@ def _latex_report(summary: list[dict], paired: list[dict], meta: dict) -> str:
     lines += [
         r"\bottomrule\end{tabular}\end{table}",
         r"\section{Interpretation guardrails}",
-        r"The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. The two multistart methods have equal local-solve budgets and differ only in how the three starts are selected after the same prescreen. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
+        r"The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. All three multistart methods have equal local-solve budgets and share the same candidate cloud and objective prescreen. The centroid row is diagnostic: it tests the literal use of K-means centroids as starts, while the best-member row isolates diversity without moving starts away from sampled low-cost candidates. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.",
         r"\end{document}", ""
     ]
     return "\n".join(lines)
@@ -363,6 +393,7 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
             outcomes = {
                 "top3": _run_top3(cand, prescreen_wall, z, anchors, cfg, meas),
                 "prescreen_kmeans3": _run_kmeans(cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)),
+                "prescreen_kmeans_centroid3": _run_kmeans_centroids(cand, prescreen_wall, z, anchors, cfg, meas, _seed(dataset_seed, 5)),
                 "hu_two_step": _run_hu(z, anchors, meas),
             }
             best_known = _empirical_best_known_objective(reference, outcomes)

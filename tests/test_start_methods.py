@@ -45,6 +45,16 @@ def test_kmeans_representative_is_best_cost_member_of_each_cluster():
         assert costs[idx] == np.min(costs[members])
 
 
+def test_kmeans_centroids_are_cluster_means_and_inside_candidate_box():
+    points = np.array([[0., 0.], [0.2, 0.1], [10., 0.], [10.2, 0.1], [5., 10.], [5.1, 10.2]])
+    clusters = cluster_candidates(points, k=3, seed=7)
+    for cid in range(clusters.k):
+        members = points[clusters.labels == cid]
+        np.testing.assert_allclose(clusters.centroids[cid], members.mean(axis=0))
+    assert np.all(clusters.centroids >= points.min(axis=0))
+    assert np.all(clusters.centroids <= points.max(axis=0))
+
+
 def test_lhs_is_reproducible_and_inside_box():
     geo = GeoConfig(extent_e_m=200.0, extent_n_m=100.0)
     a = generate_candidates(20, geo, seed=123)
@@ -64,11 +74,13 @@ def test_paired_uses_attained_objective_not_clipped_regret():
     records = [
         {**common, "strategy": "top3", "winner_objective": 95.0},
         {**common, "strategy": "prescreen_kmeans3", "winner_objective": 90.0},
+        {**common, "strategy": "prescreen_kmeans_centroid3", "winner_objective": 92.0},
         {**common, "strategy": "hu_two_step", "winner_objective": 97.0},
     ]
     rows = {row["strategy_vs_top3"]: row for row in _paired(records)}
     assert rows["prescreen_kmeans3"]["objective_win_rate"] == 1.0
     assert rows["prescreen_kmeans3"]["objective_tie_rate"] == 0.0
+    assert rows["prescreen_kmeans_centroid3"]["objective_win_rate"] == 1.0
     assert rows["hu_two_step"]["objective_loss_rate"] == 1.0
 
 
@@ -119,3 +131,34 @@ def test_generated_latex_uses_single_command_backslashes():
     assert tex.startswith(r"\documentclass")
     assert not tex.startswith(r"\\documentclass")
     assert r"\begin{document}" in tex
+
+
+def test_centroid_strategy_passes_literal_centroids_to_local_solver(monkeypatch):
+    import experiments.start_method_comparison as smc
+    from src.candidates import CandidateSet
+    from src.clustering import ClusterResult
+    from src.solver import SolveResult
+
+    points = np.array([[0., 0.], [1., 0.], [10., 0.], [11., 0.], [5., 10.], [5., 11.]])
+    cand = CandidateSet(points=points, costs=np.arange(6., dtype=float), survivor_idx=np.arange(6))
+    centroids = np.array([[0.5, 0.0], [10.5, 0.0], [5.0, 10.5]])
+    labels = np.array([0, 0, 1, 1, 2, 2])
+    clusters = ClusterResult(labels=labels, centroids=centroids, k=3, silhouette=0.5)
+    captured = {}
+
+    monkeypatch.setattr(smc, "cluster_candidates", lambda *args, **kwargs: clusters)
+
+    def fake_solve_three(starts, z, anchors, cfg, meas):
+        captured["starts"] = np.asarray(starts).copy()
+        best = SolveResult(
+            position=np.array([1.0, 2.0]), objective=3.0, converged=True,
+            status=0, status_msg="ok", params={}, mode=1, x0=np.array([0.0, 0.0]),
+        )
+        return best, [best, best, best], 0.01
+
+    monkeypatch.setattr(smc, "_solve_three", fake_solve_three)
+    out = smc._run_kmeans_centroids(cand, 0.001, np.zeros(1), np.zeros((1, 2)), None, None, seed=7)
+    np.testing.assert_allclose(captured["starts"], centroids)
+    assert out.converged
+    assert out.local_solves == 3
+    assert out.silhouette == 0.5

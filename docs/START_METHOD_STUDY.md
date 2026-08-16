@@ -12,7 +12,7 @@ RSSI localization with known `P0` and path-loss exponent `beta`. That matches th
 known-channel assumptions of the Hu et al. estimator and removes nuisance-parameter
 confounds from the clustering question.
 
-## Three headline methods
+## Three core methods plus one centroid diagnostic
 
 ### 1. `top3` — prescreening only
 
@@ -33,7 +33,14 @@ Steps 1--3 are **identical** to `top3`. Then:
 This is the clean clustering ablation: same candidate cloud, same prescreen, same
 three local solves. The only changed component is start diversity.
 
-### 3. `hu_two_step` — literature baseline
+### 3. `prescreen_kmeans_centroid3` — literal centroid diagnostic
+
+Steps 1--4 are identical to `prescreen_kmeans3`, but the three geometric K-means
+centroids themselves initialize IPOPT instead of selecting sampled low-cost members.
+This row directly tests the common/explicit interpretation "cluster, then optimize from
+the centroids." It is treated as a diagnostic rather than a separate tuned method.
+
+### 4. `hu_two_step` — literature baseline
 
 The known-noise estimator of Hu et al. is implemented as a standalone estimator:
 
@@ -59,7 +66,7 @@ Every geometry/noise dataset gets an **independent 200-point candidate cloud**. 
 high-budget set of 30 objective-good and spatially diverse starts is polished by IPOPT.
 Its lowest converged objective is recorded as `independent_reference_objective`.
 
-After the three tested methods are evaluated, `best_known_objective` is defined as the
+After the four tested methods are evaluated, `best_known_objective` is defined as the
 minimum objective actually observed across the independent reference and all tested
 methods. This avoids mislabeling a tested solution that beats the reference as merely
 "zero regret" against an outdated reference value. It is still an empirical
@@ -76,7 +83,7 @@ LaTeX report:
 - `results/start_method_comparison.json` — complete reproducibility record;
 - `results/start_method_report.tex` — three publication-style tables.
 
-The three report tables are deliberately simple:
+The three report tables are deliberately simple; both K-means variants appear as separate rows:
 
 1. **Accuracy:** best-known hit rate, median/RMSE/P90 position error, objective regret.
 2. **Paired ablation:** win/tie/loss and deltas relative to `top3`.
@@ -102,4 +109,5 @@ The full default is 18 geometries x 20 noise realizations.
 
 The study is successful even if K-means does **not** beat prescreening. The scientific
 question is whether diversity adds measurable value after objective-aware screening.
-A tie or loss is a valid negative ablation, not a failed project.
+The centroid diagnostic additionally tests whether using the literal cluster centers changes
+that conclusion. A tie or loss is a valid negative ablation, not a failed project.
