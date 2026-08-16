@@ -89,6 +89,32 @@ The three report tables are deliberately simple; both K-means variants appear as
 2. **Paired ablation:** win/tie/loss and deltas relative to `top3`.
 3. **Cost:** screening evaluations, IPOPT solves/evaluations, wall time.
 
+## Anchor-geometry diagnostic
+
+After the headline run, use the existing result file to check whether the rare
+K-means wins/losses are concentrated in particular anchor layouts:
+
+```powershell
+python experiments/analyze_geometry_effects.py
+```
+
+This **does not rerun localization**. It regenerates each recorded anchor/target
+geometry from the experiment seed and writes:
+
+- `results/geometry_diagnostics.csv` — one row per geometry with anchor-target
+  distances, mean anchor separation, bearing balance, maximum bearing gap,
+  `gdop_proxy`, Mode-1 RSS CRLB, and per-geometry K-means win/tie/loss counts;
+- `results/geometry_associations.csv` — exploratory Spearman rank associations
+  between geometry metrics and rare non-tie/loss rates, including a Benjamini--Hochberg
+  FDR-adjusted q-value across the exploratory association table;
+- `results/geometry_group_contrasts.csv` — descriptive all-tie versus any-non-tie
+  geometry summaries;
+- `results/geometry_effects.json` — complete diagnostic record.
+
+The association analysis is explicitly exploratory. With only 18 geometries and
+sparse non-ties it can motivate a later geometry-aware policy, but it is not evidence
+that anchor geometry *causes* clustering to win or lose.
+
 ## Run order
 
 Quick smoke test:

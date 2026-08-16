@@ -49,6 +49,12 @@ Then the full comparison:
 python experiments/start_method_comparison.py
 ```
 
+After the run, an optional anchor-geometry diagnostic can be generated without rerunning localization:
+
+```powershell
+python experiments/analyze_geometry_effects.py
+```
+
 Generated files go to `results/` (ignored by Git until a final snapshot is selected):
 
 - `start_method_summary.csv`
@@ -56,6 +62,7 @@ Generated files go to `results/` (ignored by Git until a final snapshot is selec
 - `start_method_records.csv`
 - `start_method_comparison.json`
 - `start_method_report.tex`
+- `geometry_diagnostics.csv`, `geometry_associations.csv`, `geometry_group_contrasts.csv`, and `geometry_effects.json` after the optional geometry diagnostic
 
 ## Core model
 
@@ -66,7 +73,7 @@ z_i = P0 - 10 beta log10(d_i / d0) + eps_i,
 eps_i ~ N(0, sigma^2).
 ```
 
-The two multistart strategies polish the same Gaussian least-squares objective with
+The three multistart rows polish the same Gaussian least-squares objective with
 IPOPT. The solver retains analytical derivatives and exact Hessians. CRLB code and its
 correctness tests are retained as core validation, but CRLB is not another headline
 experimental axis on this branch.
