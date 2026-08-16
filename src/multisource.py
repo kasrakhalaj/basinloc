@@ -13,11 +13,12 @@ This module implements the core mechanism in Chu et al.,
 
 It is a structural reproduction, not a byte-for-byte implementation of the paper.
 The paper adopts Bayesian Compressive Sensing (BCS) with a fast RVM implementation.
-BasinLoc's default sparse stage is an auditable ARD/BCS-EM implementation based on the
-posterior/evidence hyperparameter updates in Ji, Xue & Carin (2008); this is closer in
-spirit to the paper than the earlier fixed-L1 FISTA surrogate, but it is *not* claimed
-to reproduce the exact ``BCS_fast_rvm`` control flow.  A globally-scaled non-negative
-FISTA solver remains available only as an explicit ablation.
+BasinLoc's default sparse stage is a Python reimplementation of the Tipping--Faul
+sequential marginal-likelihood RVM algorithm used by the Ji/Xue/Carin BCS code family.
+It performs the characteristic add/re-estimate/delete basis updates, but it is *not* a
+line-for-line transliteration of the authors' MATLAB ``BCS_fast_rvm.m``.  The older
+simultaneous ARD/BCS-EM and a globally-scaled non-negative FISTA solver remain available
+only as explicit diagnostics/ablations.
 
 The paper's adaptive threshold is applied literally with no silent top-K rescue.  If
 the sparse stage cannot supply K candidates, callers receive a structured failure so
@@ -49,7 +50,7 @@ class MultiSourceConfig:
     shadow_sigma_high_db: float = 12.0
     power_low_mw: float = 2000.0
     power_high_mw: float = 4000.0
-    sparse_method: str = "bcs_em"
+    sparse_method: str = "bcs_fast_rvm"
     l1_lambda: float = 1e-3
     sdu_iterations: int = 7
     fista_max_iter: int = 2500
@@ -79,8 +80,8 @@ class MultiSourceConfig:
             raise ValueError("power bounds are invalid")
         if self.l1_lambda < 0:
             raise ValueError("l1_lambda must be non-negative")
-        if self.sparse_method not in {"bcs_em", "fista"}:
-            raise ValueError("sparse_method must be 'bcs_em' or 'fista'")
+        if self.sparse_method not in {"bcs_fast_rvm", "bcs_em", "fista"}:
+            raise ValueError("sparse_method must be 'bcs_fast_rvm', 'bcs_em', or 'fista'")
         if self.bcs_max_iter <= 0 or self.bcs_tol <= 0:
             raise ValueError("BCS iteration limit and tolerance must be positive")
         if not np.isfinite(self.bcs_alpha_max) or self.bcs_alpha_max <= 1.0:
@@ -330,6 +331,205 @@ def sparse_recovery_fista(
     return x * float(coefficient_scale)
 
 
+
+def sparse_recovery_bcs_fast_rvm(
+    observed: np.ndarray,
+    dictionary: np.ndarray,
+    *,
+    max_iter: int = 250,
+    tol: float = 1e-6,
+    coefficient_scale: float = 1.0,
+    initial_noise_fraction: float = 1e-2,
+    noise_update_interval: int = 5,
+    noise_damping: float = 0.25,
+) -> SparseRecoveryResult:
+    """Sequential fast-RVM Bayesian compressive sensing.
+
+    This is a faithful algorithmic reimplementation of the fast marginal-likelihood
+    strategy of Tipping & Faul (2003), the algorithmic family used by Ji et al.'s
+    ``BCS_fast_rvm`` code.  At each step one basis is added, re-estimated, or deleted
+    according to its exact one-dimensional marginal-likelihood improvement.
+
+    The implementation deliberately recomputes the small observation covariance after
+    each action instead of reproducing the MATLAB rank-one bookkeeping.  That makes the
+    code easier to audit while preserving the same sequential evidence criterion.
+    Dictionary columns are normalized only as an internal reparameterization; recovered
+    coefficients are transformed back to physical power units before returning.
+
+    The source powers are physically non-negative, so Eq. (23) receives the positive
+    part of the posterior mean.  Evidence learning itself remains an unconstrained
+    Gaussian RVM, as in standard BCS/RVM regression.
+    """
+    y_raw = np.asarray(observed, dtype=float).reshape(-1)
+    A_raw = np.atleast_2d(np.asarray(dictionary, dtype=float))
+    if A_raw.shape[0] != len(y_raw):
+        raise ValueError("dictionary row count must equal number of observations")
+    if not np.all(np.isfinite(A_raw)) or not np.all(np.isfinite(y_raw)):
+        raise ValueError("BCS inputs must be finite")
+    if coefficient_scale <= 0 or not np.isfinite(coefficient_scale):
+        raise ValueError("coefficient_scale must be finite and positive")
+    if max_iter <= 0 or tol <= 0:
+        raise ValueError("max_iter and tol must be positive")
+    if noise_update_interval <= 0:
+        raise ValueError("noise_update_interval must be positive")
+    if not 0.0 < noise_damping <= 1.0:
+        raise ValueError("noise_damping must be in (0,1]")
+
+    # q = s / coefficient_scale and y = y_raw / ||y_raw|| give y ~= B q.
+    # Per-column normalization below is a pure change of variables v_j=c_j*q_j.
+    y_scale = max(float(np.linalg.norm(y_raw)), 1e-15)
+    B = A_raw * (float(coefficient_scale) / y_scale)
+    y = y_raw / y_scale
+    col_norm = np.linalg.norm(B, axis=0)
+    safe = col_norm > 1e-15
+    if not np.any(safe):
+        return SparseRecoveryResult(
+            weights=np.zeros(B.shape[1], dtype=float),
+            solver="bcs_fast_rvm",
+            iterations=0,
+            residual_norm=float(np.linalg.norm(y_raw)),
+            active_count=0,
+        )
+    Phi = np.zeros_like(B)
+    Phi[:, safe] = B[:, safe] / col_norm[safe]
+    m, n = Phi.shape
+
+    sigma2 = max(
+        float(initial_noise_fraction) * float(np.dot(y, y)) / max(m, 1),
+        1e-12,
+    )
+    active = np.zeros(n, dtype=bool)
+    alpha = np.full(n, np.inf, dtype=float)
+    eye_m = np.eye(m, dtype=float)
+    iterations = 0
+    last_noise_update = -noise_update_interval
+
+    def _covariance_solve():
+        idx = np.flatnonzero(active)
+        C = sigma2 * eye_m
+        if len(idx):
+            C = C + (Phi[:, idx] / alpha[idx][None, :]) @ Phi[:, idx].T
+        jitter = max(1e-14, 1e-12 * float(np.trace(C)) / max(m, 1))
+        Cj = C + jitter * eye_m
+        try:
+            inv_y = np.linalg.solve(Cj, y)
+            inv_phi = np.linalg.solve(Cj, Phi)
+        except np.linalg.LinAlgError:
+            inv = np.linalg.pinv(Cj, rcond=1e-12)
+            inv_y = inv @ y
+            inv_phi = inv @ Phi
+        return idx, inv_y, inv_phi
+
+    def _posterior():
+        idx = np.flatnonzero(active)
+        if not len(idx):
+            return idx, np.empty(0), np.empty((0, 0))
+        P = Phi[:, idx]
+        precision = np.diag(alpha[idx]) + (P.T @ P) / sigma2
+        try:
+            Sigma = np.linalg.inv(precision)
+        except np.linalg.LinAlgError:
+            Sigma = np.linalg.pinv(precision, rcond=1e-12)
+        mu = (Sigma @ (P.T @ y)) / sigma2
+        return idx, mu, Sigma
+
+    # Start from the empty model.  The same add criterion used later chooses the first
+    # relevance vector; no correlation/top-K initializer is injected.
+    for it in range(1, max_iter + 1):
+        iterations = it
+        idx, Cinv_y, Cinv_phi = _covariance_solve()
+        S = np.sum(Phi * Cinv_phi, axis=0)
+        Q = Phi.T @ Cinv_y
+        S = np.maximum(S, 1e-18)
+
+        s = S.copy()
+        q = Q.copy()
+        if len(idx):
+            denom = alpha[idx] - S[idx]
+            # The exact identity requires alpha-S>0.  Near-zero values only arise from
+            # floating-point cancellation in highly coherent dictionaries.
+            denom = np.maximum(denom, 1e-14 * np.maximum(alpha[idx], 1.0))
+            s[idx] = alpha[idx] * S[idx] / denom
+            q[idx] = alpha[idx] * Q[idx] / denom
+
+        theta = q * q - s
+        proposed_alpha = np.full(n, np.inf, dtype=float)
+        eligible = theta > max(1e-14, tol * 1e-3)
+        proposed_alpha[eligible] = (s[eligible] * s[eligible]) / theta[eligible]
+
+        delta = np.full(n, -np.inf, dtype=float)
+        # l_i(alpha) in Tipping--Faul's decomposition; l_i(infinity)=0.
+        def contribution(a, ss, qq):
+            if not np.isfinite(a) or a <= 0 or ss <= 0:
+                return 0.0
+            return 0.5 * (np.log(a / (a + ss)) + (qq * qq) / (a + ss))
+
+        inactive = ~active & safe
+        add_idx = np.flatnonzero(inactive & eligible)
+        for j in add_idx:
+            delta[j] = contribution(proposed_alpha[j], s[j], q[j])
+
+        for j in idx:
+            old_l = contribution(alpha[j], s[j], q[j])
+            if eligible[j]:
+                delta[j] = contribution(proposed_alpha[j], s[j], q[j]) - old_l
+            elif len(idx) > 1:
+                delta[j] = -old_l
+
+        j = int(np.argmax(delta))
+        best_delta = float(delta[j])
+        action_taken = False
+        if np.isfinite(best_delta) and best_delta > tol:
+            if not active[j]:
+                active[j] = True
+                alpha[j] = proposed_alpha[j]
+            elif eligible[j]:
+                alpha[j] = proposed_alpha[j]
+            else:
+                active[j] = False
+                alpha[j] = np.inf
+            action_taken = True
+
+        # Ji-style BCS estimates noise rather than assuming it known.  Updating it much
+        # less frequently than the basis actions preserves the sequential character and
+        # avoids chasing coherent atoms.
+        if np.any(active) and (it - last_noise_update >= noise_update_interval):
+            aidx, mu, Sigma = _posterior()
+            P = Phi[:, aidx]
+            gamma = np.clip(1.0 - alpha[aidx] * np.diag(Sigma), 0.0, 1.0)
+            resid = y - P @ mu
+            denom_noise = max(float(m) - float(np.sum(gamma)), 1.0)
+            target_sigma2 = max(float(np.dot(resid, resid)) / denom_noise, 1e-12)
+            # Keep the estimate below total normalized observation energy.
+            max_sigma2 = max(float(np.dot(y, y)) / max(m, 1), 1e-12)
+            target_sigma2 = min(target_sigma2, max_sigma2)
+            old_sigma2 = sigma2
+            sigma2 = float(np.exp(
+                (1.0 - noise_damping) * np.log(max(sigma2, 1e-18))
+                + noise_damping * np.log(target_sigma2)
+            ))
+            last_noise_update = it
+            noise_changed = abs(np.log(sigma2) - np.log(max(old_sigma2, 1e-18))) > tol
+        else:
+            noise_changed = False
+
+        if not action_taken and not noise_changed:
+            break
+
+    aidx, mu, _ = _posterior()
+    physical = np.zeros(n, dtype=float)
+    if len(aidx):
+        q_coeff = mu / col_norm[aidx]
+        physical[aidx] = np.maximum(q_coeff, 0.0) * float(coefficient_scale)
+    residual_norm = float(np.linalg.norm(A_raw @ physical - y_raw))
+    return SparseRecoveryResult(
+        weights=physical,
+        solver="bcs_fast_rvm",
+        iterations=iterations,
+        residual_norm=residual_norm,
+        active_count=int(len(aidx)),
+    )
+
 def sparse_recovery_bcs_em(
     observed: np.ndarray,
     dictionary: np.ndarray,
@@ -455,6 +655,15 @@ def _run_sparse_recovery(
     cfg: MultiSourceConfig,
 ) -> SparseRecoveryResult:
     power_scale = 0.5 * (cfg.power_low_mw + cfg.power_high_mw)
+    if cfg.sparse_method == "bcs_fast_rvm":
+        return sparse_recovery_bcs_fast_rvm(
+            observed,
+            dictionary,
+            max_iter=cfg.bcs_max_iter,
+            tol=cfg.bcs_tol,
+            coefficient_scale=power_scale,
+            initial_noise_fraction=cfg.bcs_initial_noise_fraction,
+        )
     if cfg.sparse_method == "bcs_em":
         return sparse_recovery_bcs_em(
             observed,

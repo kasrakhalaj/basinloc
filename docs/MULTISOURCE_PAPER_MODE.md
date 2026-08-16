@@ -30,7 +30,8 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 
 - paper multi-source RSS model -> `simulate_scene` / paired-sweep builder `scene_from_latents`
 - paper localization dictionary -> `localization_dictionary`
-- paper BCS sparse stage -> `sparse_recovery_bcs_em`
+- paper BCS sparse stage -> `sparse_recovery_bcs_fast_rvm` (algorithmic Python reimplementation)
+- simultaneous ARD/EM diagnostic -> `sparse_recovery_bcs_em`
 - optional fixed-L1 ablation -> `sparse_recovery_fista`
 - adaptive candidate threshold (paper Eq. 23) -> `adaptive_candidate_mask`
 - sparse-power-weighted K-means center (paper Eq. 24) -> `weighted_cluster_centers`
@@ -44,15 +45,15 @@ plain arithmetic mean of the 2-D candidate points in each cluster.
 ## Reproduction guardrails
 
 This is **not an exact numerical reproduction** of the paper. The paper adopts Bayesian
-Compressive Sensing through a fast RVM implementation. BasinLoc now uses an auditable
-ARD/BCS-EM solver based on the posterior/evidence hyperparameter updates in Ji, Xue &
-Carin (2008). That is substantially closer to the paper's sparse-recovery mechanism
-than the earlier FISTA substitute, but it is not the same control flow as
-`BCS_fast_rvm` and must not be described as an exact port.
+Compressive Sensing through a fast RVM implementation. BasinLoc now defaults to an
+auditable Python implementation of the Tipping--Faul sequential marginal-likelihood
+algorithm: bases are added, re-estimated, or deleted according to their evidence gain.
+This is the algorithmic family used by Ji/Xue/Carin BCS, but it is **not** a line-for-line
+transliteration of the authors' MATLAB `BCS_fast_rvm.m`, so we do not claim exact code
+parity.
 
-The older FISTA solver remains available only as an explicit ablation. It uses one
-global scale for the entire dictionary/observation pair; it never normalizes columns
-independently under a fixed L1 penalty.
+The simultaneous ARD/BCS-EM solver and the older globally-scaled non-negative FISTA
+solver remain explicit diagnostics/ablations rather than the default scientific path.
 
 Most importantly, Eq. (23) is now applied **literally**:
 
@@ -97,16 +98,27 @@ For the iteration sweep, `sparse_kmeans` and one-pass `sr_ml` must therefore hav
 same status and, when valid, identical metrics for every iteration-count value within a
 trial. The experiment writes these regression invariants as `pairing_checks`.
 
-Quick smoke test:
+Before any Monte-Carlo validation, run the focused sparse-stage diagnostic:
+
+```powershell
+python experiments/diagnose_multisource_sparse.py
+```
+
+It compares fast-RVM, simultaneous BCS-EM, and FISTA on on-grid/off-grid controlled
+scenes and reports residual fit, coefficient concentration, the literal Eq. (23)
+candidate count, and distances of the strongest grid coefficients to the true sources.
+It also evaluates Eq. (23) on an ideal exactly-K-sparse unequal-power vector; this is
+important because the threshold itself can retain fewer than K coefficients even when
+the sparse vector is otherwise perfect.
+
+Quick end-to-end smoke test:
 
 ```powershell
 python experiments/multisource_paper_validation.py --quick
 ```
 
-For diagnosis only, the older globally-scaled FISTA surrogate can be selected with
-`--sparse-method fista`; the default `bcs_em` is the paper-oriented path.
-
-A larger finite run should only be attempted after the quick output shows an acceptable
-`sparse_threshold_failure_rate`. If the BCS-EM approximation still fails Eq. (23)
-frequently, that is a reproduction problem to investigate rather than something to
-hide by increasing Monte-Carlo count.
+For diagnosis only, `--sparse-method bcs_em` and `--sparse-method fista` remain
+available; the default is `bcs_fast_rvm`. A larger finite run should only be attempted
+after the sparse front-end is understood and the quick output shows an acceptable
+`sparse_threshold_failure_rate`. Increasing Monte-Carlo count must not be used to hide a
+reproduction mismatch.

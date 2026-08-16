@@ -17,6 +17,7 @@ from src.multisource import (
     scene_from_latents,
     simulate_scene,
     sparse_recovery_bcs_em,
+    sparse_recovery_bcs_fast_rvm,
     sparse_recovery_fista,
     weighted_cluster_centers,
 )
@@ -62,6 +63,67 @@ def test_strict_threshold_raises_structured_failure_instead_of_topk_fallback():
     assert exc.candidate_count == 1
     assert exc.n_sources == 3
     assert exc.solver == "test"
+
+
+def test_eq23_can_keep_only_strongest_even_for_true_three_sparse_unequal_powers():
+    # This is a property of the literal threshold, not a solver failure.  With a long
+    # sparse vector and unequal powers, std(s) is small relative to max(s).
+    s = np.zeros(441)
+    s[[10, 100, 300]] = [2200.0, 3000.0, 3800.0]
+    mask = adaptive_candidate_mask(s, n_sources=3)
+    assert mask.sum() == 1
+    assert mask[300]
+
+
+def test_bcs_fast_rvm_recovers_simple_sparse_identity_signal():
+    A = np.eye(5)
+    true = np.array([2.0, 0.0, 1.0, 0.0, 0.0])
+    result = sparse_recovery_bcs_fast_rvm(
+        true,
+        A,
+        max_iter=200,
+        tol=1e-8,
+        coefficient_scale=1.0,
+        initial_noise_fraction=1e-4,
+    )
+    assert result.solver == "bcs_fast_rvm"
+    assert result.iterations <= 200
+    assert result.active_count >= 2
+    np.testing.assert_allclose(result.weights[[0, 2]], true[[0, 2]], atol=2e-2, rtol=2e-2)
+    assert np.max(np.abs(result.weights[[1, 3, 4]])) < 2e-2
+
+
+def test_bcs_fast_rvm_is_invariant_to_dictionary_column_scaling():
+    rng = np.random.default_rng(7)
+    A = rng.normal(size=(18, 8))
+    true = np.zeros(8)
+    true[[1, 5]] = [1.8, 0.9]
+    y = A @ true
+    first = sparse_recovery_bcs_fast_rvm(
+        y, A, max_iter=250, tol=1e-8, coefficient_scale=1.0, initial_noise_fraction=1e-5
+    )
+    scales = np.array([0.5, 2.0, 1.5, 0.8, 3.0, 1.2, 0.7, 2.5])
+    second = sparse_recovery_bcs_fast_rvm(
+        y, A * scales[None, :], max_iter=250, tol=1e-8, coefficient_scale=1.0, initial_noise_fraction=1e-5
+    )
+    np.testing.assert_allclose(A @ first.weights, (A * scales[None, :]) @ second.weights, atol=2e-3, rtol=2e-3)
+
+
+def test_bcs_fast_rvm_recovers_overcomplete_positive_sparse_signal():
+    rng = np.random.default_rng(19)
+    A = rng.normal(size=(28, 45))
+    # Normalize only for constructing a controlled test; the solver also handles scale.
+    A /= np.linalg.norm(A, axis=0, keepdims=True)
+    true = np.zeros(45)
+    support = np.array([4, 17, 31])
+    true[support] = [2.0, 1.5, 1.1]
+    y = A @ true
+    result = sparse_recovery_bcs_fast_rvm(
+        y, A, max_iter=350, tol=1e-8, coefficient_scale=1.0, initial_noise_fraction=1e-5
+    )
+    top = set(np.argsort(result.weights)[-3:])
+    assert set(support).issubset(top)
+    assert np.linalg.norm(A @ result.weights - y) < 2e-2
 
 
 def test_bcs_em_recovers_simple_sparse_identity_signal():

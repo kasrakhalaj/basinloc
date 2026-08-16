@@ -38,12 +38,13 @@ Localization with Unknown Log-normal Shadow Fading”:
 5. refine a Fenton-Wilkinson approximate ML objective;
 6. optionally update the localization dictionary and repeat (SDU).
 
-This is a **structural reproduction**, not an exact numerical reproduction: the paper
-uses Bayesian Compressive Sensing (BCS), while this branch uses non-negative FISTA for
-the relaxed L1 sparse-recovery step. Parameter sweeps use paired latent scenes so the
-intended factor changes without silently replacing the entire random geometry; in
-particular, SDU-iteration sweeps reuse the exact same data and algorithm seed. See
-`docs/MULTISOURCE_PAPER_MODE.md`.
+This is a **structural reproduction**, not an exact numerical reproduction. The paper
+adopts Bayesian Compressive Sensing (BCS); this branch defaults to an auditable Python
+reimplementation of the Tipping--Faul sequential fast marginal-likelihood RVM family.
+It is not claimed to be a line-for-line port of the authors' MATLAB `BCS_fast_rvm`.
+Literal Eq. (23) failures are recorded rather than rescued. Parameter sweeps use paired
+latent scenes so the intended factor changes without silently replacing the entire
+random geometry. See `docs/MULTISOURCE_PAPER_MODE.md`.
 
 ## Install
 
@@ -76,7 +77,13 @@ python experiments/analyze_geometry_effects.py
 python experiments/geometry_focused_study.py
 ```
 
-Mode 2 paper-inspired validation:
+Mode 2 sparse-front-end diagnostic first:
+
+```powershell
+python experiments/diagnose_multisource_sparse.py
+```
+
+Mode 2 paper-inspired validation (only after the sparse diagnostic is understood):
 
 ```powershell
 python experiments/multisource_paper_validation.py --quick

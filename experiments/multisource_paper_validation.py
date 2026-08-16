@@ -4,10 +4,12 @@ Paper basis: Yueyan Chu et al., "RSS-based Multiple Sources Localization with Un
 Log-normal Shadow Fading", arXiv:2110.10435 / IEEE TVT 2022.
 
 This experiment intentionally asks whether BasinLoc reproduces the *directions* of the
-paper's claims, not whether it reproduces every plotted number.  The principal known
-implementation difference is sparse recovery: the paper uses BCS, while this repository
-uses non-negative FISTA for its relaxed l1 Eq. (22).  K-means + weighted averaging,
-Fenton-Wilkinson ML, and dictionary updating follow the paper's stated equations.
+paper's claims, not whether it reproduces every plotted number.  The paper adopts BCS;
+this repository now defaults to an auditable Python reimplementation of the
+Tipping--Faul sequential fast marginal-likelihood RVM family.  It is not claimed to be a
+line-for-line port of the authors' MATLAB ``BCS_fast_rvm``.  Literal Eq. (23) failures
+remain visible rather than being silently rescued.  K-means + weighted averaging,
+Fenton-Wilkinson ML, and dictionary updating follow the paper's stated flow.
 """
 from __future__ import annotations
 
@@ -281,7 +283,7 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         w.writeheader(); w.writerows(rows)
 
 
-def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_em") -> dict:
+def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_fast_rvm") -> dict:
     # Quick mode is a smoke/trend check, not a numerical paper reproduction.
     # Lower inner iteration caps keep it interactive while preserving the same model
     # and sweep structure.
@@ -349,7 +351,7 @@ def run(trials: int, *, quick: bool = False, sparse_method: str = "bcs_em") -> d
             "quick_mode": bool(quick),
             "sparse_method": sparse_method,
             "paper_trials": 5000,
-            "implementation_note": "Structural reproduction: sparse recovery uses a BCS/ARD EM implementation based on Ji-Xue-Carin posterior/evidence updates, not an exact port of the paper's BCS_fast_rvm; Eq. (23) is literal with no top-K fallback; weighted K-means, F-W ML, center matching, and SDU logic follow the stated paper flow.",
+            "implementation_note": "Structural reproduction: default sparse recovery is a Python reimplementation of the Tipping-Faul sequential fast marginal-likelihood RVM algorithm used by the Ji-Xue-Carin BCS code family; it is not a byte-for-byte MATLAB BCS_fast_rvm port. Eq. (23) is literal with no top-K fallback; weighted K-means, F-W ML, center matching, and SDU logic follow the stated paper flow.",
             "sparse_failure_policy": "Eq. (23) failures are recorded as invalid runs and remain in the denominator; they are never silently rescued.",
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
             "elapsed_seconds": time.perf_counter() - started,
@@ -365,7 +367,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--trials", type=int, default=None)
-    ap.add_argument("--sparse-method", choices=("bcs_em", "fista"), default="bcs_em")
+    ap.add_argument("--sparse-method", choices=("bcs_fast_rvm", "bcs_em", "fista"), default="bcs_fast_rvm")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "multisource_paper")
     args = ap.parse_args()
     trials = args.trials if args.trials is not None else (1 if args.quick else 30)
