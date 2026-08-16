@@ -1,0 +1,66 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\title{A Focused Comparison of Start Selection for RSS Localization}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Research question}
+We study whether spatial clustering provides an incremental optimization benefit after
+objective-aware prescreening in nonlinear RSS localization. The comparison is restricted
+to the known-channel RSS model so that the clustering ablation is not confounded by
+nuisance-parameter initialization.
+
+\section{Measurement model}
+For known anchors $a_i$ and unknown source position $p$, the RSS observation is
+\[
+z_i=P_0-10\beta\log_{10}(\|p-a_i\|/d_0)+\epsilon_i,
+\qquad \epsilon_i\sim\mathcal N(0,\sigma^2).
+\]
+The multistart methods minimize the corresponding Gaussian least-squares objective
+using IPOPT.
+
+\section{Methods}
+\paragraph{Prescreen Top-3.}
+Fifty Latin-hypercube positions are scored by one objective evaluation each. The three
+lowest-cost candidates initialize three IPOPT solves.
+
+\paragraph{Prescreen + K-means.}
+The same fifty candidates are scored and the best thirty are retained. K-means with
+$K=3$ clusters the survivor positions. The lowest-cost sampled member from each cluster
+initializes one IPOPT solve. Thus the local-solve budget is identical to Prescreen Top-3.
+
+\paragraph{Hu two-step estimator.}
+Following Hu et al. (2025), a bias-corrected transformed linear least-squares estimate
+is followed by one Gauss--Newton iteration. This is a standalone low-complexity
+estimator, not an IPOPT multistart strategy.
+
+\section{Evaluation}
+Each dataset uses a fresh candidate cloud. An independent high-budget multistart probe
+defines a best-known objective; this reference is empirical and is not claimed to prove
+global optimality. We report position error, objective regret, best-known hit rate, and
+computational cost. Paired comparisons use the identical geometry and noise realization.
+
+\section{Results}
+Run \texttt{python experiments/start\_method\_comparison.py}. The script generates
+\texttt{results/start\_method\_report.tex} with three populated tables: accuracy,
+paired ablation, and computational cost.
+
+\section{Interpretation}
+A result in which K-means ties or loses to Top-3 prescreening is scientifically valid:
+it means that objective-aware screening already captures most of the useful start signal
+at the tested budget. A K-means gain is claimed only if it is reproducible across fresh
+geometry/noise realizations and large enough to justify its extra selection cost.
+
+\begin{thebibliography}{9}
+\bibitem{hu2025}
+S. Hu, G. Zeng, W. Xue, H. Fang, J. Wu, and B. Mu,
+``RSS-Based Localization: Ensuring Consistency and Asymptotic Efficiency,''
+\emph{IEEE Transactions on Signal Processing}, vol. 73, pp. 5257--5272, 2025.
+doi:10.1109/TSP.2025.3641941.
+\end{thebibliography}
+\end{document}

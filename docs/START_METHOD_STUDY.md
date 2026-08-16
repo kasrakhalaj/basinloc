@@ -1,0 +1,98 @@
+# Focused RSS start-method study
+
+## Research question
+
+> Under the same RSS measurement model and the same three-local-solve budget, does
+> K-means add useful start diversity beyond simply choosing the three lowest-cost
+> prescreened candidates? How do both compare with the low-complexity two-step
+> estimator of Hu et al. (2025)?
+
+This branch intentionally narrows BasinLoc to **Mode 1 only** for the headline study:
+RSSI localization with known `P0` and path-loss exponent `beta`. That matches the
+known-channel assumptions of the Hu et al. estimator and removes nuisance-parameter
+confounds from the clustering question.
+
+## Three headline methods
+
+### 1. `top3` — prescreening only
+
+1. Draw 50 2-D starts by Latin hypercube sampling.
+2. Evaluate the same Gaussian RSS objective used by IPOPT once at each point.
+3. Keep the 30 lowest-cost candidates.
+4. Run IPOPT from the best three candidates.
+5. Keep the converged solution with lowest objective.
+
+### 2. `prescreen_kmeans3` — prescreening plus spatial diversity
+
+Steps 1--3 are **identical** to `top3`. Then:
+
+4. K-means cluster the 30 survivors in `(x,y)` into three clusters.
+5. Select the lowest-cost *sampled member* of each cluster (not the centroid).
+6. Run IPOPT from those three starts and keep the best converged solution.
+
+This is the clean clustering ablation: same candidate cloud, same prescreen, same
+three local solves. The only changed component is start diversity.
+
+### 3. `hu_two_step` — literature baseline
+
+The known-noise estimator of Hu et al. is implemented as a standalone estimator:
+
+1. Bias-correct the log-normal transformation and solve the transformed linear
+   least-squares problem for a consistent position estimate.
+2. Run **one Gauss--Newton update** on the equivalent log-distance least-squares
+   objective.
+
+It uses no IPOPT. Therefore it is not described as an equal-compute multistart method;
+its runtime and evaluation counts are reported separately.
+
+Reference: S. Hu, G. Zeng, W. Xue, H. Fang, J. Wu, and B. Mu,
+"RSS-Based Localization: Ensuring Consistency and Asymptotic Efficiency,"
+*IEEE Transactions on Signal Processing*, vol. 73, pp. 5257--5272, 2025,
+DOI: `10.1109/TSP.2025.3641941`.
+
+## Best-known reference
+
+Every geometry/noise dataset gets an **independent 200-point candidate cloud**. A
+high-budget set of 30 objective-good and spatially diverse starts is polished by IPOPT.
+The lowest converged objective is called `best_known_objective`.
+
+This is an empirical reference, not a proof of global optimality.
+
+## Primary outputs
+
+`experiments/start_method_comparison.py` writes four machine-readable files plus one
+LaTeX report:
+
+- `results/start_method_summary.csv` — accuracy and best-known recovery;
+- `results/start_method_paired.csv` — paired comparison against `top3`;
+- `results/start_method_records.csv` — one row per dataset/method;
+- `results/start_method_comparison.json` — complete reproducibility record;
+- `results/start_method_report.tex` — three publication-style tables.
+
+The three report tables are deliberately simple:
+
+1. **Accuracy:** best-known hit rate, median/RMSE/P90 position error, objective regret.
+2. **Paired ablation:** win/tie/loss and deltas relative to `top3`.
+3. **Cost:** screening evaluations, IPOPT solves/evaluations, wall time.
+
+## Run order
+
+Quick smoke test:
+
+```powershell
+python experiments/start_method_comparison.py --quick
+```
+
+Full study:
+
+```powershell
+python experiments/start_method_comparison.py
+```
+
+The full default is 18 geometries x 20 noise realizations.
+
+## Interpretation rule
+
+The study is successful even if K-means does **not** beat prescreening. The scientific
+question is whether diversity adds measurable value after objective-aware screening.
+A tie or loss is a valid negative ablation, not a failed project.

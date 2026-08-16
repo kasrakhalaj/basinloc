@@ -1,31 +1,14 @@
-# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
-
-# Tooling
 .pytest_cache/
 .ruff_cache/
 .idea/
 .vscode/
 .claude/settings.local.json
 
-# Reproducible experiment outputs (publish final snapshots under artifacts/)
-experiments/results.json
-experiments/*_results.json
-experiments/*.csv
-figures/
-test_results*.txt
-exp*_results.txt
-
-# Public datasets are fetched reproducibly; do not commit third-party raw archives.
-data/raw/
-data/cache/
-
-# Streamlit
-.streamlit/secrets.toml
-
-# Generated experiment markdown reports
-experiments/*_results_report.md
+# Generated focused-study outputs. Commit only a final selected snapshot explicitly.
+results/*
+!results/.gitkeep
