@@ -247,7 +247,15 @@ def _checkpoints(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["iteration"] in CHECKPOINTS]
 
 
-def run(trials: int, max_iterations: int, *, quick: bool = True, pool_factor: int = 2, min_separation_cells: float = 1.0) -> dict:
+def run(
+    trials: int,
+    max_iterations: int,
+    *,
+    quick: bool = True,
+    pool_factor: int = 2,
+    min_separation_cells: float = 1.0,
+    ml_bounds_mode: str = "generation_box",
+) -> dict:
     cfg = MultiSourceConfig(
         n_sensors=120,
         n_sources=3,
@@ -257,6 +265,7 @@ def run(trials: int, max_iterations: int, *, quick: bool = True, pool_factor: in
         candidate_min_separation_cells=min_separation_cells,
         bcs_max_iter=80 if quick else 10000,
         ml_max_iter=120 if quick else 400,
+        ml_bounds_mode=ml_bounds_mode,
     )
     records: list[dict] = []
 
@@ -291,14 +300,14 @@ def run(trials: int, max_iterations: int, *, quick: bool = True, pool_factor: in
             "candidate_pool_factor": int(pool_factor),
             "candidate_min_separation_cells": float(min_separation_cells),
             "quick_solver_caps": bool(quick),
+            "ml_bounds_mode": ml_bounds_mode,
             "fig9_seed_compatibility": "uses the same BASE_SEED and sweep codes as multisource_paper_validation.py",
             "truth_guardrail": "true source positions are used only for post-estimation diagnostic errors",
             "paper_constraint_audit": (
-                "Printed Eq.12 constrains only source coordinates to the ROI. The current Python "
-                "optimizer additionally bounds P and sigma to [power_low,power_high] and "
-                "[shadow_sigma_low,shadow_sigma_high], which are simulation-generation ranges "
-                "in the paper. This script reports how often those extra boxes are active but "
-                "does not silently change estimator behavior."
+                "Printed Eq.12 constrains only source coordinates to the ROI. generation_box "
+                "additionally bounds P and sigma to the simulation-generation ranges; "
+                "positive_only removes those generation boxes while retaining only the "
+                "physical positivity domain for P and sigma."
             ),
         },
         "repeatability_checks": [_same_process_repeatability(cfg, s) for s in SIGMAS],
@@ -318,11 +327,24 @@ def main() -> None:
     ap.add_argument("--full-solver-caps", action="store_true")
     ap.add_argument("--candidate-pool-factor", type=int, default=2)
     ap.add_argument("--candidate-min-separation-cells", type=float, default=1.0)
+    ap.add_argument(
+        "--ml-bounds-mode",
+        choices=("generation_box", "positive_only"),
+        default="generation_box",
+        help="ML parameter-domain audit; default preserves historical reproduction behavior",
+    )
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "multisource_sdu_audit.json")
     args = ap.parse_args()
     if args.trials <= 0 or args.max_iterations <= 0:
         raise SystemExit("--trials and --max-iterations must be positive")
-    result = run(args.trials, args.max_iterations, quick=not args.full_solver_caps, pool_factor=args.candidate_pool_factor, min_separation_cells=args.candidate_min_separation_cells)
+    result = run(
+        args.trials,
+        args.max_iterations,
+        quick=not args.full_solver_caps,
+        pool_factor=args.candidate_pool_factor,
+        min_separation_cells=args.candidate_min_separation_cells,
+        ml_bounds_mode=args.ml_bounds_mode,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=True), encoding="utf-8")
     print(json.dumps({

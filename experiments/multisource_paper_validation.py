@@ -294,6 +294,7 @@ def run(
     quick: bool = False,
     sparse_method: str = "bcs_fast_rvm",
     candidate_selection: str = "paper_eq23",
+    ml_bounds_mode: str = "generation_box",
 ) -> dict:
     # Quick mode is a smoke/trend check, not a numerical paper reproduction.
     # Lower inner iteration caps keep it interactive while preserving the same model
@@ -302,12 +303,17 @@ def run(
         MultiSourceConfig(
             sparse_method=sparse_method,
             candidate_selection=candidate_selection,
+            ml_bounds_mode=ml_bounds_mode,
             bcs_max_iter=80,
             fista_max_iter=500,
             ml_max_iter=120,
         )
         if quick
-        else MultiSourceConfig(sparse_method=sparse_method, candidate_selection=candidate_selection)
+        else MultiSourceConfig(
+            sparse_method=sparse_method,
+            candidate_selection=candidate_selection,
+            ml_bounds_mode=ml_bounds_mode,
+        )
     )
     records: list[dict] = []
     started = time.perf_counter()
@@ -368,6 +374,7 @@ def run(
             "quick_mode": bool(quick),
             "sparse_method": sparse_method,
             "candidate_selection": candidate_selection,
+            "ml_bounds_mode": ml_bounds_mode,
             "paper_trials": 5000,
             "implementation_note": (
                 "Audited strict reproduction: reference-style BCS followed by literal Eq. (23) "
@@ -382,7 +389,12 @@ def run(
                 else "Spatial-NMS never fabricates missing positive peaks; fewer than K peaks are recorded as invalid runs."
             ),
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
-            "ml_constraint_note": "Paper Eq.12 prints only ROI constraints on source coordinates. This reproduction currently also bounds P and sigma to the paper's simulation-generation ranges [2000,4000] mW and [2,12] dB for numerical stability; the SDU audit reports saturation of those extra boxes.",
+            "ml_constraint_note": (
+                "Paper Eq.12 prints only ROI constraints on source coordinates. generation_box "
+                "also bounds P and sigma to the simulation-generation ranges [2000,4000] mW "
+                "and [2,12] dB for historical numerical stability; positive_only removes those "
+                "generation boxes while retaining the physical positivity domain."
+            ),
             "elapsed_seconds": time.perf_counter() - started,
         },
         "summary": summary,
@@ -403,6 +415,12 @@ def main() -> None:
         default="paper_eq23",
         help="strict published Eq.23 or explicit experimental spatial peak pooling",
     )
+    ap.add_argument(
+        "--ml-bounds-mode",
+        choices=("generation_box", "positive_only"),
+        default="generation_box",
+        help="ML parameter-domain audit; default preserves historical reproduction behavior",
+    )
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "multisource_paper")
     args = ap.parse_args()
     trials = args.trials if args.trials is not None else (1 if args.quick else 30)
@@ -411,6 +429,7 @@ def main() -> None:
         quick=args.quick,
         sparse_method=args.sparse_method,
         candidate_selection=args.candidate_selection,
+        ml_bounds_mode=args.ml_bounds_mode,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "multisource_paper_validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

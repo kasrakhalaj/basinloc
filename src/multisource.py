@@ -69,6 +69,12 @@ class MultiSourceConfig:
     bcs_damping: float = 0.35
     bcs_initial_noise_fraction: float = 1e-2
     ml_max_iter: int = 400
+    # ``generation_box`` preserves the historical reproduction behavior by
+    # constraining P and sigma to the ranges used to *generate* simulations.
+    # ``positive_only`` is an explicit paper-fidelity ablation: Eq. (12) prints
+    # only ROI constraints, while positivity is retained because P and sigma are
+    # physical positive quantities and the likelihood is undefined at/below zero.
+    ml_bounds_mode: str = "generation_box"
 
     def __post_init__(self) -> None:
         side = int(round(np.sqrt(self.grid_points)))
@@ -106,6 +112,8 @@ class MultiSourceConfig:
             raise ValueError("bcs_initial_noise_fraction must be in (0,1)")
         if self.sdu_iterations <= 0:
             raise ValueError("sdu_iterations must be positive")
+        if self.ml_bounds_mode not in {"generation_box", "positive_only"}:
+            raise ValueError("ml_bounds_mode must be 'generation_box' or 'positive_only'")
 
     @property
     def area_m2(self) -> float:
@@ -1012,9 +1020,19 @@ def fenton_wilkinson_objective(
     sigma_db = float(x[-1])
     if np.any(powers <= 0) or sigma_db <= 0:
         return 1e100
-    mu, var_log = fenton_wilkinson_terms(
-        sensors, positions, powers, sigma_db, cfg.path_loss_exponent
-    )
+    # SLSQP may probe extreme positive P/sigma values when the paper-fidelity
+    # ``positive_only`` domain audit is enabled.  Such probes are outside the
+    # representable floating-point range of the F-W moments; treat them as an
+    # invalid objective point rather than letting an overflow abort the run.
+    try:
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            mu, var_log = fenton_wilkinson_terms(
+                sensors, positions, powers, sigma_db, cfg.path_loss_exponent
+            )
+    except (FloatingPointError, OverflowError):
+        return 1e100
+    if not (np.all(np.isfinite(mu)) and np.all(np.isfinite(var_log))):
+        return 1e100
     y = np.log(np.maximum(np.asarray(observed, dtype=float), np.finfo(float).tiny))
     obj = np.log(var_log) + np.square(y - mu) / var_log
     return float(np.sum(obj)) if np.all(np.isfinite(obj)) else 1e100
@@ -1048,14 +1066,22 @@ def refine_ml_slsqp(
     u0_pos[:, 0] /= cfg.roi_width_m
     u0_pos[:, 1] /= cfg.roi_height_m
     u0 = np.concatenate([u0_pos.ravel(), pow0 / power_scale, [float(initial_sigma_db) / sigma_scale]])
-    bounds: list[tuple[float, float]] = [(0.0, 1.0)] * (2 * K)
-    # Numerical stabilization used by this reproduction.  The paper's printed Eq. (12)
-    # constrains only source coordinates to the ROI; [P_low,P_high] and
-    # [sigma_low,sigma_high] are stated later as simulation-generation ranges, not
-    # explicit ML constraints.  Keep these boxes for backward-compatible stability
-    # and expose their saturation in experiments/diagnose_multisource_sdu.py.
-    bounds.extend([(cfg.power_low_mw / power_scale, cfg.power_high_mw / power_scale)] * K)
-    bounds.append((cfg.shadow_sigma_low_db / sigma_scale, cfg.shadow_sigma_high_db / sigma_scale))
+    bounds: list[tuple[float | None, float | None]] = [(0.0, 1.0)] * (2 * K)
+    if cfg.ml_bounds_mode == "generation_box":
+        # Historical numerical stabilization used by this reproduction.  The
+        # paper's printed Eq. (12) constrains only source coordinates to the ROI;
+        # [P_low,P_high] and [sigma_low,sigma_high] are stated later as simulation-
+        # generation ranges, not explicit ML constraints.
+        bounds.extend([(cfg.power_low_mw / power_scale, cfg.power_high_mw / power_scale)] * K)
+        bounds.append((cfg.shadow_sigma_low_db / sigma_scale, cfg.shadow_sigma_high_db / sigma_scale))
+    else:
+        # Paper-fidelity ablation: remove the simulation-generation upper/lower
+        # boxes while retaining the physical domain P>0 and sigma>0.  A tiny
+        # positive lower bound prevents SLSQP finite-difference probes from
+        # evaluating the undefined/nonphysical zero-or-negative domain.
+        eps = 1e-9
+        bounds.extend([(eps, None)] * K)
+        bounds.append((eps, None))
 
     def scaled_objective(u: np.ndarray) -> float:
         return fenton_wilkinson_objective(pack_real(u), observed, sensors, cfg)

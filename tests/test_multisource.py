@@ -27,6 +27,28 @@ from src.multisource import (
 def test_multisource_config_defaults_to_strict_paper_candidate_selection():
     cfg = MultiSourceConfig()
     assert cfg.candidate_selection == "paper_eq23"
+    assert cfg.ml_bounds_mode == "generation_box"
+
+
+def test_multisource_config_accepts_positive_only_ml_bound_audit():
+    cfg = MultiSourceConfig(ml_bounds_mode="positive_only")
+    assert cfg.ml_bounds_mode == "positive_only"
+
+
+def test_multisource_config_rejects_unknown_ml_bound_mode():
+    with pytest.raises(ValueError, match="ml_bounds_mode"):
+        MultiSourceConfig(ml_bounds_mode="unknown")
+
+
+def test_fw_objective_penalizes_extreme_sigma_without_overflowing():
+    cfg = MultiSourceConfig(n_sensors=4, n_sources=2, grid_points=25)
+    sensors = np.array([[0.0, 0.0], [100.0, 0.0], [0.0, 100.0], [100.0, 100.0]])
+    positions = np.array([[25.0, 25.0], [75.0, 75.0]])
+    powers = np.array([2500.0, 3000.0])
+    observed = np.ones(4)
+    theta = np.concatenate([positions.ravel(), powers, [1e6]])
+    value = fenton_wilkinson_objective(theta, observed, sensors, cfg)
+    assert value == 1e100
 
 
 def test_spatial_nms_suppresses_adjacent_duplicate_peak_and_keeps_separated_peaks():

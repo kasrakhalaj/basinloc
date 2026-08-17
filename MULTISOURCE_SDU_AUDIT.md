@@ -19,8 +19,9 @@ Fading*.
 5. **ML parameter boxes** — the paper's printed Eq. (12) explicitly constrains only
    source coordinates to the ROI. The Python reproduction additionally bounds source
    powers and shadow sigma to the paper's simulation-generation ranges. Those bounds
-   are retained for numerical stability, but the audit reports how often they are
-   active and the validation JSON now discloses this caveat.
+   remain the default for backward-compatible numerical stability, but the audit
+   reports how often they are active. An explicit `positive_only` ablation removes
+   those generation boxes while retaining the physical domain `P>0, sigma>0`.
 
 ## Preliminary 10-trial result (quick solver caps, I <= 9)
 
@@ -52,11 +53,34 @@ They did not improve all shadow-fading regimes consistently. Therefore the scien
 path is left unchanged. The patch adds observability and corrects the Fig. 9 sweep,
 rather than choosing a favorable heuristic after looking at ground truth.
 
+## Full BCS caps and ML-bound ablation
+
+The fast diagnostic BCS cap of 80 basis actions is **not** suitable for final
+scientific curves. In the 10-trial quick audit many sparse solves terminated exactly
+at 80, while the same paired scenes under the reference cap required substantially
+more actions (up to several hundred). Therefore paper-facing runs should use
+`--full-solver-caps`.
+
+The paper-fidelity ML-domain question is kept as an ablation rather than silently
+changing the default. The two modes are:
+
+* `generation_box` (default): ROI coordinates plus `P in [2000,4000]` mW and
+  `sigma in [2,12]` dB, preserving the historical reproduction.
+* `positive_only`: ROI coordinates plus only the physical positivity requirements
+  `P>0` and `sigma>0`. The F-W objective now converts extreme overflow probes from
+  SLSQP into a large finite penalty instead of aborting the experiment.
+
+Use paired seeds and compare both modes; do not select one merely because it happens
+to produce a lower ground-truth error on a small sample.
+
 ## Run
 
 ```powershell
 python -m pytest -q
-python experiments/diagnose_multisource_sdu.py --trials 10 --max-iterations 15
+python experiments/diagnose_multisource_sdu.py --trials 10 --max-iterations 15 --full-solver-caps
+
+# Explicit ML-domain ablation on the same seeds:
+python experiments/diagnose_multisource_sdu.py --trials 10 --max-iterations 15 --full-solver-caps --ml-bounds-mode positive_only --out results/multisource_sdu_audit_positive_only.json
 ```
 
 For a fast first check:
