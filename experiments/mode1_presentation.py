@@ -656,6 +656,7 @@ def main() -> None:
     ap.add_argument("--quick", action="store_true", help="12 random scenes, reference budget 8")
     ap.add_argument("--scenes", type=int, default=None, help="override number of random scenes")
     ap.add_argument("--seed", type=int, default=84_200, help="base seed; change it for a fresh reproducible batch")
+    ap.add_argument("--fresh-seed", action="store_true", help="draw a fresh OS-random base seed and record it in the output metadata")
     ap.add_argument("--include-hu", action="store_true", help="append Hu two-step as an external non-IPOPT baseline")
     ap.add_argument("--noise-db", type=float, nargs="+", default=(2.0, 4.0, 6.0, 8.0), help="paired RSS noise levels")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "mode1_presentation")
@@ -663,11 +664,14 @@ def main() -> None:
 
     n_scenes = args.scenes if args.scenes is not None else (12 if args.quick else 100)
     ref_budget = 8 if args.quick else 20
+    seed = int(np.random.SeedSequence().generate_state(1, dtype=np.uint32)[0]) if args.fresh_seed else int(args.seed)
+    if args.fresh_seed:
+        print(f"Fresh reproducible batch seed: {seed}")
     config = StudyConfig(
         n_scenes=n_scenes,
         reference_solve_budget=ref_budget,
         noise_levels_db=tuple(float(x) for x in args.noise_db),
-        seed=args.seed,
+        seed=seed,
         include_hu=bool(args.include_hu),
     )
     result = run(config)
