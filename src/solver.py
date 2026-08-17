@@ -29,6 +29,11 @@ MODE_LABELS = {MODE_SINGLE_SOURCE_RSSI: "Mode 1: single-source RSS / known P0,be
 
 MIN_DIST_M = 1e-6
 _MIN_SCALE = 1e-9
+# IPOPT enforces variable bounds internally, but a returned floating-point point can
+# differ from the exact bound by a few ulps.  Treat only tiny violations as numerical
+# tolerance; anything larger is surfaced as a failed bounded solve.
+_BOUND_ABS_TOL_M = 1e-5
+_BOUNDARY_HIT_TOL_FRAC = 1e-6
 _CONVERGED_STATUSES = frozenset({0, 1})
 
 
@@ -109,6 +114,8 @@ class SolveResult:
     n_objective_evals: int = -1
     n_gradient_evals: int = -1
     runtime_s: float = float("nan")
+    bound_violation_m: float = 0.0
+    boundary_hit: bool = False
 
     @property
     def label(self) -> str:
@@ -361,18 +368,42 @@ def solve_localization(
     started = perf_counter()
     theta_scaled, info = problem.solve(theta0_scaled)
     runtime_s = perf_counter() - started
-    theta_opt = problem_obj.to_real(theta_scaled)
+    theta_raw = problem_obj.to_real(theta_scaled)
     status = int(info["status"])
     msg = info["status_msg"]
     if isinstance(msg, bytes):
         msg = msg.decode("utf-8", errors="replace")
+    msg = str(msg).strip()
+
+    bound_violation_m = 0.0
+    boundary_hit = False
+    theta_opt = theta_raw.copy()
+    if cfg.position_bounded:
+        lower_violation = np.maximum(lb - theta_raw, 0.0)
+        upper_violation = np.maximum(theta_raw - ub, 0.0)
+        bound_violation_m = float(np.max(np.maximum(lower_violation, upper_violation)))
+        # Always return a physically valid in-ROI point.  Tiny excursions are normal
+        # numerical tolerance; a larger excursion invalidates convergence rather than
+        # being silently accepted.
+        theta_opt = np.clip(theta_raw, lb, ub)
+        boundary_tol_m = max(1e-6, _BOUNDARY_HIT_TOL_FRAC * min(cfg.geo.extent_e_m, cfg.geo.extent_n_m))
+        boundary_hit = bool(np.any(np.minimum(theta_opt - lb, ub - theta_opt) <= boundary_tol_m))
+
+    converged = status in _CONVERGED_STATUSES
+    if cfg.position_bounded and bound_violation_m > _BOUND_ABS_TOL_M:
+        converged = False
+        msg = (msg + f"; rejected: bound violation {bound_violation_m:.6g} m").strip("; ")
+
+    # Re-evaluate at the returned (possibly tolerance-clipped) point so the reported
+    # objective and position always describe the same feasible solution.
+    obj_val = objective(theta_opt, z, anchors, cfg, sigma, d0_m)
 
     return SolveResult(
         position=theta_opt.copy(),
-        objective=float(info["obj_val"]),
-        converged=status in _CONVERGED_STATUSES,
+        objective=float(obj_val),
+        converged=converged,
         status=status,
-        status_msg=str(msg).strip(),
+        status_msg=msg,
         params={},
         mode=MODE_SINGLE_SOURCE_RSSI,
         x0=theta0.copy(),
@@ -380,4 +411,6 @@ def solve_localization(
         n_objective_evals=problem_obj.n_objective_evals,
         n_gradient_evals=problem_obj.n_gradient_evals,
         runtime_s=runtime_s,
+        bound_violation_m=bound_violation_m,
+        boundary_hit=boundary_hit,
     )

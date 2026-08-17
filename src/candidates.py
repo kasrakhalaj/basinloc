@@ -25,10 +25,28 @@ class CandidateSet:
 
 
 def generate_candidates(n: int = 50, geo: GeoConfig = DEFAULT_GEO, seed: int | None = None) -> np.ndarray:
+    """Generate 2-D Latin-hypercube candidates strictly inside ``geo``.
+
+    ``scipy.stats.qmc`` samples the unit square first and then scales it to the
+    local ENU bounds.  We validate the bounds explicitly and defensively clip
+    the final floating-point values so a numerical endpoint cannot leak outside
+    the configured ROI.
+    """
     if n <= 0:
         raise ValueError("n must be positive")
+    lo = np.asarray(geo.lower_bounds, dtype=float)
+    hi = np.asarray(geo.upper_bounds, dtype=float)
+    if lo.shape != (2,) or hi.shape != (2,) or not np.all(np.isfinite(lo)) or not np.all(np.isfinite(hi)):
+        raise ValueError("GeoConfig bounds must be finite 2-D vectors")
+    if np.any(hi <= lo):
+        raise ValueError(f"invalid GeoConfig bounds: lower={lo}, upper={hi}")
+
     unit = qmc.LatinHypercube(d=2, seed=seed).random(n)
-    return qmc.scale(unit, geo.lower_bounds, geo.upper_bounds)
+    points = qmc.scale(unit, lo, hi)
+    points = np.clip(points, lo, hi)
+    if not np.all(geo.contains(points)):
+        raise RuntimeError("Latin-hypercube scaling produced a candidate outside the ROI")
+    return points
 
 
 def evaluate_rssi_costs(points: np.ndarray, z: np.ndarray, anchors: np.ndarray, rssi: RssiParams) -> np.ndarray:

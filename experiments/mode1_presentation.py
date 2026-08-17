@@ -117,6 +117,8 @@ class StrategyOutcome:
     selection_wall_s: float
     local_wall_s: float
     silhouette: float | None = None
+    bound_violation_m: float = 0.0
+    boundary_hit: bool = False
 
 
 def _seed(base: int, *parts: int) -> int:
@@ -174,13 +176,14 @@ def _outcome_from_results(
             np.full(2, np.nan), np.inf, False, selection_evals, 3,
             sum(max(0, r.n_objective_evals) for r in results),
             sum(max(0, r.n_gradient_evals) for r in results),
-            selection_wall, local_wall, silhouette,
+            selection_wall, local_wall, silhouette, 0.0, False,
         )
     return StrategyOutcome(
         best.position.copy(), float(best.objective), True, selection_evals, 3,
         sum(max(0, r.n_objective_evals) for r in results),
         sum(max(0, r.n_gradient_evals) for r in results),
         selection_wall, local_wall, silhouette,
+        float(best.bound_violation_m), bool(best.boundary_hit),
     )
 
 
@@ -348,6 +351,7 @@ def _summary(records: list[dict], strategies: tuple[str, ...]) -> list[dict]:
                 "n": len(rr),
                 "convergence_rate": float(np.mean([r["converged"] for r in rr])) if rr else float("nan"),
                 "best_known_hit_rate": float(np.mean([r["success_best_known"] for r in rr])) if rr else float("nan"),
+                "boundary_hit_rate": float(np.mean([r.get("boundary_hit", False) for r in rr])) if rr else float("nan"),
                 "median_error_m": float(np.median(errors)) if len(errors) else float("nan"),
                 "rmse_m": rmse,
                 "p90_error_m": float(np.percentile(errors, 90)) if len(errors) else float("nan"),
@@ -449,6 +453,8 @@ def _write_markdown(path: Path, meta: dict, summary: list[dict], strategies: tup
         "# Mode 1 presentation summary",
         "",
         f"- ROI: {meta['geo']['extent_e_m']:.0f} m x {meta['geo']['extent_n_m']:.0f} m",
+        f"- ENU bounds: E=[{meta['enu_bounds_m']['east_min']:.0f}, {meta['enu_bounds_m']['east_max']:.0f}] m, N=[{meta['enu_bounds_m']['north_min']:.0f}, {meta['enu_bounds_m']['north_max']:.0f}] m",
+        "- Candidate sampling: 2-D Latin Hypercube scaled to those exact ENU bounds.",
         f"- Random anchors per scene: {meta['n_anchors']}",
         f"- Independent random scenes: {meta['n_scenes']}",
         f"- Candidate / survivor / IPOPT budget: {meta['candidate_count']} / {meta['survivor_count']} / {meta['local_budget']}",
@@ -458,8 +464,8 @@ def _write_markdown(path: Path, meta: dict, summary: list[dict], strategies: tup
         "",
         "## Headline table",
         "",
-        "| sigma (dB) | method | RMSE (m) | RMS CRLB (m) | RMSE/CRLB | best-known hit |",
-        "|---:|---|---:|---:|---:|---:|",
+        "| sigma (dB) | method | RMSE (m) | RMS CRLB (m) | RMSE/CRLB | best-known hit | boundary hit |",
+        "|---:|---|---:|---:|---:|---:|---:|",
     ]
     for row in summary:
         if row["strategy"] not in strategies:
@@ -477,6 +483,7 @@ def _write_markdown(path: Path, meta: dict, summary: list[dict], strategies: tup
         "- The empirical best-known objective is the best objective observed among the high-budget reference and tested methods; it is not a proof of global optimality.",
         "- All four headline initialization methods use the same random scene, same measurements, same candidate cloud, same prescreen, and exactly three IPOPT local solves.",
         "- Anchor positions are random across scenes but identical across methods within a scene; changing anchors between methods would make the comparison unfair.",
+        "- Boundary-hit rate reports how often the bounded IPOPT optimum lands on the ROI edge; those cases are important when interpreting the unconstrained/local CRLB benchmark.",
         "- Geometry-aware neighborhood is an experimental method introduced in this project, not a literature baseline.",
         "",
     ]
@@ -617,6 +624,9 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
                     "target_n_m": float(target[1]),
                     "estimate_e_m": float(out.position[0]) if out.converged else float("nan"),
                     "estimate_n_m": float(out.position[1]) if out.converged else float("nan"),
+                    "estimate_inside_roi": bool(MODE1_GEO.contains(out.position)) if out.converged else False,
+                    "boundary_hit": bool(out.boundary_hit),
+                    "bound_violation_m": float(out.bound_violation_m),
                     "anchor_seed": anchor_seed,
                     "target_seed": target_seed,
                     "noise_seed": noise_seed,
@@ -629,6 +639,14 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
         **asdict(config),
         "scope": "Mode 1 presentation: single-source RSS, known P0 and beta",
         "geo": asdict(MODE1_GEO),
+        "enu_bounds_m": {
+            "east_min": float(MODE1_GEO.lower_bounds[0]),
+            "east_max": float(MODE1_GEO.upper_bounds[0]),
+            "north_min": float(MODE1_GEO.lower_bounds[1]),
+            "north_max": float(MODE1_GEO.upper_bounds[1]),
+        },
+        "candidate_sampling": "2-D SciPy LatinHypercube scaled from the unit square to the exact ENU ROI bounds; generated candidates are validated to stay inside the ROI",
+        "bounds_handling": "all IPOPT starts are clipped to the configured ROI; returned solutions are checked for numerical bound violation and boundary hits are recorded",
         "anchor_randomization": "fresh random anchor geometry for every scene; shared across all methods and noise levels within that scene",
         "noise_pairing": "one standard-normal noise vector per scene, scaled by each sigma so the noise sweep is paired",
         "position_bounded": True,

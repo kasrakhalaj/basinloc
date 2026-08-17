@@ -79,3 +79,18 @@ def test_summary_reports_crlb_and_efficiency_ratio():
     assert np.isclose(top["rmse_m"], np.sqrt((100.0**2 + 200.0**2) / 2.0))
     assert np.isclose(top["rms_crlb_m"], np.sqrt((80.0**2 + 160.0**2) / 2.0))
     assert np.isclose(top["rmse_over_rms_crlb"], 1.25)
+
+
+def test_mode1_latin_hypercube_candidates_respect_centered_5km_bounds():
+    from src.candidates import generate_candidates
+
+    pts = generate_candidates(1000, MODE1_GEO, seed=12345)
+    assert pts.shape == (1000, 2)
+    assert np.all(MODE1_GEO.contains(pts))
+    assert np.all(pts[:, 0] >= -2500.0) and np.all(pts[:, 0] <= 2500.0)
+    assert np.all(pts[:, 1] >= -2500.0) and np.all(pts[:, 1] <= 2500.0)
+
+
+def test_mode1_roi_is_centered_not_zero_to_5000():
+    np.testing.assert_allclose(MODE1_GEO.lower_bounds, [-2500.0, -2500.0])
+    np.testing.assert_allclose(MODE1_GEO.upper_bounds, [2500.0, 2500.0])
