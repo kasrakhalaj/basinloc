@@ -5,8 +5,12 @@ from dataclasses import replace
 
 import numpy as np
 
-from experiments.multisource_paper_validation import _run_paired_sweep
+from experiments.multisource_paper_validation import FIG9_ITERATIONS, _run_paired_sweep
 from src.multisource import MultiSourceConfig
+
+
+def test_fig9_iteration_schedule_matches_paper():
+    assert FIG9_ITERATIONS == (1, 3, 5, 7, 9, 11, 13, 15)
 
 
 def test_iteration_sweep_keeps_sparse_and_srml_baselines_identical():

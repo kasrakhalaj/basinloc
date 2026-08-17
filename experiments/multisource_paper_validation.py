@@ -50,6 +50,7 @@ SWEEP_CODES = {
     "sdu_iterations_sigma6": 46,
     "sdu_iterations_sigma8": 48,
 }
+FIG9_ITERATIONS = (1, 3, 5, 7, 9, 11, 13, 15)
 
 
 def _seed(*parts: int) -> int:
@@ -344,7 +345,7 @@ def run(
         iter_cfg = replace(base, shadow_sigma_db=float(sigma), n_sensors=120, n_sources=3, grid_points=121)
         sweep = f"sdu_iterations_sigma{sigma}"
         iter_settings = []
-        for I in (1, 3, 5, 7, 9):
+        for I in FIG9_ITERATIONS:
             print(f"SDU iterations I={I}, sigma={sigma} dB")
             iter_settings.append((float(I), iter_cfg, I))
         records += _run_paired_sweep(sweep, iter_settings, trials)
@@ -381,6 +382,7 @@ def run(
                 else "Spatial-NMS never fabricates missing positive peaks; fewer than K peaks are recorded as invalid runs."
             ),
             "pairing_note": "One-factor-at-a-time paired sweeps: values within each trial share latent geometry/powers/shadow-normal samples; sensor/source sweeps use nested subsets; SDU-iteration sweeps reuse the exact observed scene and algorithm seed.",
+            "ml_constraint_note": "Paper Eq.12 prints only ROI constraints on source coordinates. This reproduction currently also bounds P and sigma to the paper's simulation-generation ranges [2000,4000] mW and [2,12] dB for numerical stability; the SDU audit reports saturation of those extra boxes.",
             "elapsed_seconds": time.perf_counter() - started,
         },
         "summary": summary,

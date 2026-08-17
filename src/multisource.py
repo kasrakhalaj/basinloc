@@ -1049,7 +1049,11 @@ def refine_ml_slsqp(
     u0_pos[:, 1] /= cfg.roi_height_m
     u0 = np.concatenate([u0_pos.ravel(), pow0 / power_scale, [float(initial_sigma_db) / sigma_scale]])
     bounds: list[tuple[float, float]] = [(0.0, 1.0)] * (2 * K)
-    # Match the feasible boxes used in the paper-style simulation study.
+    # Numerical stabilization used by this reproduction.  The paper's printed Eq. (12)
+    # constrains only source coordinates to the ROI; [P_low,P_high] and
+    # [sigma_low,sigma_high] are stated later as simulation-generation ranges, not
+    # explicit ML constraints.  Keep these boxes for backward-compatible stability
+    # and expose their saturation in experiments/diagnose_multisource_sdu.py.
     bounds.extend([(cfg.power_low_mw / power_scale, cfg.power_high_mw / power_scale)] * K)
     bounds.append((cfg.shadow_sigma_low_db / sigma_scale, cfg.shadow_sigma_high_db / sigma_scale))
 
