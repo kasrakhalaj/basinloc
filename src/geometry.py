@@ -61,6 +61,8 @@ class GeoConfig:
     extent_n_m: float = DEFAULT_EXTENT_M
 
     def __post_init__(self) -> None:
+        if not np.all(np.isfinite([self.ref_lat, self.ref_lon, self.extent_e_m, self.extent_n_m])):
+            raise ValueError("geometry values must be finite")
         if not -90.0 <= self.ref_lat <= 90.0:
             raise ValueError(f"ref_lat out of range: {self.ref_lat}")
         if not -180.0 <= self.ref_lon <= 180.0:

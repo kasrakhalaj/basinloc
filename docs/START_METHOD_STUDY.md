@@ -1,5 +1,10 @@
 # Focused RSS start-method study
 
+This document describes the older unbounded harness. For new bounded sampling
+experiments, use `docs/CORRECTED_PROTOCOL.md` and the corrected large-scale runner.
+The presentation harness's legacy `hu_two_step` key includes ROI projection;
+the corrected runner distinguishes raw and projected Hu explicitly.
+
 ## Research question
 
 > Under the same RSS measurement model and the same three-local-solve budget, does

@@ -16,7 +16,7 @@ iteration; they are never fed to sparse recovery, clustering, ML, or dictionary 
 from __future__ import annotations
 
 import argparse
-from dataclasses import replace
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import sys
@@ -40,6 +40,7 @@ from src.multisource import (
     scene_from_latents,
     sparse_kmeans_initializer,
 )
+from src.research import provenance
 
 BASE_SEED = 611_035
 SIGMAS = (2, 4, 6, 8)
@@ -127,7 +128,9 @@ def _trace_scene(
 
         trace.append({
             "iteration": i + 1,
-            "status": "ok",
+            "status": "ok" if est.converged else "ml_failure",
+            "converged": bool(est.converged),
+            "solver_message": est.status_msg,
             "objective": float(est.objective),
             "rrmse": float(relative_rmse(errors, cfg)),
             "rmse_m": float(np.sqrt(np.mean(errors**2))),
@@ -154,6 +157,8 @@ def _trace_scene(
             "sigma_at_generation_upper_bound": sigma_high_hit,
         })
 
+        if not est.converged:
+            break
         powers = est.powers_mw.copy()
         sigma_db = float(est.shadow_sigma_db)
         last_positions = est.positions.copy()
@@ -198,6 +203,9 @@ def _summary_for_rows(rows: list[dict], *, n_total: int) -> dict:
         "n_valid": int(len(ok)),
         "valid_rate": float(len(ok) / n_total) if n_total else float("nan"),
         "mean_rrmse": float(np.mean(rr)) if len(rr) else float("nan"),
+        "ensemble_rrmse": float(np.sqrt(np.mean(rr**2))) if len(rr) else float("nan"),
+        "ensemble_rmse_m": float(np.sqrt(np.mean(rm**2))) if len(rm) else float("nan"),
+        "population": "successful trials only; complete-cohort summaries condition on future success",
         "median_rrmse": float(np.median(rr)) if len(rr) else float("nan"),
         "mean_rmse_m": float(np.mean(rm)) if len(rm) else float("nan"),
         "median_injected_survival_fraction": float(np.median(survival)) if len(survival) else float("nan"),
@@ -293,6 +301,8 @@ def run(
     all_valid, complete_cohort, cohort_info = _aggregate(records, trials, max_iterations)
     return {
         "meta": {
+            "provenance": provenance(ROOT),
+            "config": asdict(cfg),
             "purpose": "paired per-iteration SDU audit",
             "trials": trials,
             "max_iterations": max_iterations,

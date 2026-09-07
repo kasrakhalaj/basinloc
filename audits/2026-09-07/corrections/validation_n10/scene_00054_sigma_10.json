@@ -1,0 +1,1419 @@
+{
+  "scene_id": 54,
+  "scene_seed": 85118,
+  "sigma_db": 10.0,
+  "anchors_m": [
+    [
+      2486.340137917987,
+      822.3711125151008
+    ],
+    [
+      -2137.5693664050227,
+      -1846.4013420687343
+    ],
+    [
+      202.8775254178122,
+      -83.12500218907007
+    ],
+    [
+      -1871.1313155012326,
+      101.08152092695173
+    ],
+    [
+      -1199.743911872556,
+      -1550.2116086068386
+    ],
+    [
+      -1963.2011897539276,
+      501.93289631180505
+    ]
+  ],
+  "truth_m": [
+    1323.612295490847,
+    -1162.270954690196
+  ],
+  "standard_noise": [
+    -0.5158333487299955,
+    -0.5087881324321881,
+    0.06277273413028202,
+    0.29665407378938047,
+    0.5043358113385084,
+    0.1050087493927634
+  ],
+  "observations_dbm": [
+    -136.01107999353752,
+    -141.51427709455245,
+    -125.13112458330758,
+    -133.11303971328016,
+    -127.16818182285861,
+    -135.93991457937219
+  ],
+  "crlb_m": 1666.9414571952964,
+  "crlb_kind": "classical_unbiased_covariance",
+  "fim_condition": 2.2443865017861047,
+  "best_known_obj": 0.6570568546072684,
+  "methods": [
+    {
+      "method": "lhs_top1",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 179.3207492714741,
+      "position_n_m": 1411.232112029718,
+      "error_m": 2816.437675001158,
+      "objective": 1.2897781078719748,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 1,
+      "n_obj_evals": 17,
+      "n_grad_evals": 7,
+      "runtime_s": 0.004245400079526007,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": false
+    },
+    {
+      "method": "lhs_top3",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 868.7376035958821,
+      "position_n_m": -1452.6787711743928,
+      "error_m": 539.673683999561,
+      "objective": 0.6570568546072689,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 34,
+      "n_grad_evals": 24,
+      "runtime_s": 0.014400600106455386,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "lhs_kmeans3",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 868.7376035958808,
+      "position_n_m": -1452.6787711744032,
+      "error_m": 539.6736839995677,
+      "objective": 0.6570568546072687,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 35,
+      "n_grad_evals": 25,
+      "runtime_s": 0.015113500063307583,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "lhs_kmeans_mean3",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 868.7376035958797,
+      "position_n_m": -1452.6787711744043,
+      "error_m": 539.6736839995693,
+      "objective": 0.6570568546072727,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 40,
+      "n_grad_evals": 30,
+      "runtime_s": 0.02166680002119392,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "lhs_geometry3",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 179.3207492714741,
+      "position_n_m": 1411.232112029718,
+      "error_m": 2816.437675001158,
+      "objective": 1.2897781078719748,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 31,
+      "n_grad_evals": 21,
+      "runtime_s": 0.01745619997382164,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": false
+    },
+    {
+      "method": "lhs_bestof10",
+      "sampling_mode": "lhs",
+      "candidate_seed": 184254,
+      "position_e_m": 868.7376035958808,
+      "position_n_m": -1452.6787711744028,
+      "error_m": 539.6736839995674,
+      "objective": 0.6570568546072686,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 10,
+      "n_obj_evals": 122,
+      "n_grad_evals": 101,
+      "runtime_s": 0.06905499997083098,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "uniform_top1",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 868.7376035958805,
+      "position_n_m": -1452.6787711744032,
+      "error_m": 539.673683999568,
+      "objective": 0.6570568546072687,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 1,
+      "n_obj_evals": 18,
+      "n_grad_evals": 8,
+      "runtime_s": 0.005035200156271458,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "uniform_top3",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 868.7376035958805,
+      "position_n_m": -1452.6787711744032,
+      "error_m": 539.673683999568,
+      "objective": 0.6570568546072687,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 40,
+      "n_grad_evals": 24,
+      "runtime_s": 0.013908300083130598,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "uniform_kmeans3",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 868.7376035958805,
+      "position_n_m": -1452.6787711744032,
+      "error_m": 539.673683999568,
+      "objective": 0.6570568546072687,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 42,
+      "n_grad_evals": 27,
+      "runtime_s": 0.01655820000451058,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "uniform_kmeans_mean3",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 179.32074927147715,
+      "position_n_m": 1411.2321120297029,
+      "error_m": 2816.4376750011425,
+      "objective": 1.289778107871976,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 53,
+      "n_grad_evals": 33,
+      "runtime_s": 0.02295900008175522,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": false
+    },
+    {
+      "method": "uniform_geometry3",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 868.7376035958802,
+      "position_n_m": -1452.6787711743839,
+      "error_m": 539.6736839995579,
+      "objective": 0.6570568546072684,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 3,
+      "n_obj_evals": 33,
+      "n_grad_evals": 23,
+      "runtime_s": 0.014743100153282285,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "uniform_bestof10",
+      "sampling_mode": "uniform",
+      "candidate_seed": 284254,
+      "position_e_m": 868.7376035958805,
+      "position_n_m": -1452.6787711744032,
+      "error_m": 539.673683999568,
+      "objective": 0.6570568546072687,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 10,
+      "n_obj_evals": 118,
+      "n_grad_evals": 107,
+      "runtime_s": 0.06811280001420528,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    },
+    {
+      "method": "hu_two_step_raw",
+      "sampling_mode": "none",
+      "candidate_seed": null,
+      "position_e_m": 758.136030807691,
+      "position_n_m": -694.7898890931809,
+      "error_m": 733.6906382200439,
+      "objective": 1.40125957021323,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 0,
+      "n_obj_evals": 1,
+      "n_grad_evals": 0,
+      "runtime_s": 0.00020130001939833164,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": false
+    },
+    {
+      "method": "hu_two_step_roi",
+      "sampling_mode": "none",
+      "candidate_seed": null,
+      "position_e_m": 758.136030807691,
+      "position_n_m": -694.7898890931809,
+      "error_m": 733.6906382200439,
+      "objective": 1.40125957021323,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 0,
+      "n_obj_evals": 1,
+      "n_grad_evals": 0,
+      "runtime_s": 0.00019429996609687805,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": false
+    },
+    {
+      "method": "hu_ipopt1",
+      "sampling_mode": "none",
+      "candidate_seed": null,
+      "position_e_m": 868.7376035958948,
+      "position_n_m": -1452.6787711739692,
+      "error_m": 539.6736839993223,
+      "objective": 0.6570568546072705,
+      "converged": true,
+      "fallback_used": false,
+      "status": 0,
+      "n_solves": 1,
+      "n_obj_evals": 15,
+      "n_grad_evals": 9,
+      "runtime_s": 0.006378700025379658,
+      "boundary_hit": false,
+      "reference_eligible": true,
+      "projection_applied": false,
+      "hit_best_known": true
+    }
+  ],
+  "solve_traces": {
+    "lhs_top1": [
+      {
+        "position": [
+          179.3207492714741,
+          1411.232112029718
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          275.7142847697846,
+          1452.8463016683909
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.0030539999715983868,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "lhs_top3": [
+      {
+        "position": [
+          179.3207492714741,
+          1411.232112029718
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          275.7142847697846,
+          1452.8463016683909
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.0031844000332057476,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958821,
+          -1452.6787711743928
+        ],
+        "objective": 0.6570568546072689,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1583.11511584149,
+          -638.2703147503621
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0038919999497011304,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958812,
+          -1452.6787711743677
+        ],
+        "objective": 0.6570568546072721,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1451.4651866538143,
+          -2417.3094919370787
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 9,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.004454200039617717,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "lhs_kmeans3": [
+      {
+        "position": [
+          868.7376035958821,
+          -1452.6787711743928
+        ],
+        "objective": 0.6570568546072689,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1583.11511584149,
+          -638.2703147503621
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003352099913172424,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958808,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -607.2017995180729,
+          -1065.0122496546617
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 10,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.00454110000282526,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.3207492714741,
+          1411.232112029718
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          275.7142847697846,
+          1452.8463016683909
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.002925500040873885,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "lhs_kmeans_mean3": [
+      {
+        "position": [
+          868.7376035958797,
+          -1452.6787711744043
+        ],
+        "objective": 0.6570568546072727,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1690.7862665803295,
+          -1613.8078457781721
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0034727000165730715,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927146988,
+          1411.2321120297238
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -1636.7135231877828,
+          -257.50257135071837
+        ],
+        "n_iter": 13,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 15,
+        "runtime_s": 0.008475799928419292,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.3207492715265,
+          1411.2321120295182
+        ],
+        "objective": 1.2897781078719803,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -187.70818653978552,
+          1498.650668382124
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.004547999938949943,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "lhs_geometry3": [
+      {
+        "position": [
+          179.3207492714741,
+          1411.232112029718
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          275.7142847697846,
+          1452.8463016683909
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.004315200028941035,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147025,
+          1411.2321120297233
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -60.217661042433235,
+          1669.9861823509066
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.00466109998524189,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.3207492715962,
+          1411.2321120292556
+        ],
+        "objective": 1.2897781078719774,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          611.6462305820025,
+          1235.7064209858752
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.004730899934656918,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "lhs_bestof10": [
+      {
+        "position": [
+          868.7376035958821,
+          -1452.6787711743928
+        ],
+        "objective": 0.6570568546072689,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1583.11511584149,
+          -638.2703147503621
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.004471100051887333,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.3207641921722,
+          1411.2320376390715
+        ],
+        "objective": 1.289778107871987,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -1999.2598435661566,
+          428.1570892507016
+        ],
+        "n_iter": 13,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 15,
+        "runtime_s": 0.011063700076192617,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147065,
+          1411.232112029722
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -1285.5716590028915,
+          1559.5468639194241
+        ],
+        "n_iter": 9,
+        "n_objective_evals": 11,
+        "n_gradient_evals": 11,
+        "runtime_s": 0.008627000031992793,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147767,
+          1411.2321120297017
+        ],
+        "objective": 1.289778107871976,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -324.2068553860104,
+          2430.134032849517
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 9,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.005144000053405762,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147437,
+          1411.2321120297086
+        ],
+        "objective": 1.2897781078719737,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          583.2314834599752,
+          552.0754750911638
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.00749250000808388,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          -2499.999972835968,
+          -743.2632582803523
+        ],
+        "objective": 7.815819508328037,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -2303.6789264791187,
+          -135.65255364819495
+        ],
+        "n_iter": 12,
+        "n_objective_evals": 30,
+        "n_gradient_evals": 14,
+        "runtime_s": 0.00798450002912432,
+        "bound_violation_m": 0.0,
+        "boundary_hit": true
+      },
+      {
+        "position": [
+          868.7376035958808,
+          -1452.6787711744028
+        ],
+        "objective": 0.6570568546072686,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          2037.7784972456839,
+          -1785.843730647075
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003613100037910044,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958808,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -607.2017995180729,
+          -1065.0122496546617
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 10,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.005023699952289462,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.3207492714741,
+          1411.232112029718
+        ],
+        "objective": 1.2897781078719748,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          275.7142847697846,
+          1452.8463016683909
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.0032579998951405287,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958812,
+          -1452.6787711743677
+        ],
+        "objective": 0.6570568546072721,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1451.4651866538143,
+          -2417.3094919370787
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 9,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.003988199983723462,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "uniform_top1": [
+      {
+        "position": [
+          868.7376035958805,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1303.5648041347304,
+          -1009.6789597026545
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003924799966625869,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "uniform_top3": [
+      {
+        "position": [
+          868.7376035958805,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1303.5648041347304,
+          -1009.6789597026545
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003540599951520562,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927149023,
+          1411.2321120296558
+        ],
+        "objective": 1.289778107871974,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          188.47137090844672,
+          845.1676355320915
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003896099980920553,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927166528,
+          1411.2321120289919
+        ],
+        "objective": 1.2897781078719708,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          508.7107655100581,
+          748.1138163377577
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.003999500069767237,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "uniform_kmeans3": [
+      {
+        "position": [
+          868.7376035958805,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1303.5648041347304,
+          -1009.6789597026545
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0034141000360250473,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147275,
+          1411.2321120297117
+        ],
+        "objective": 1.2897781078719757,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -183.13589413340787,
+          2409.104187789846
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 9,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.003909100079908967,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          -2499.9999728359694,
+          -743.2632582803524
+        ],
+        "objective": 7.815819508328033,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -2348.3219913272355,
+          -404.62672620739386
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.00491610006429255,
+        "bound_violation_m": 0.0,
+        "boundary_hit": true
+      }
+    ],
+    "uniform_kmeans_mean3": [
+      {
+        "position": [
+          179.32074927148247,
+          1411.2321120296865
+        ],
+        "objective": 1.2897781078719814,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          329.1587910296558,
+          92.00893896222426
+        ],
+        "n_iter": 12,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 14,
+        "runtime_s": 0.006831499980762601,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147715,
+          1411.2321120297029
+        ],
+        "objective": 1.289778107871976,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -586.7247130870463,
+          1428.722762312569
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.004952499992214143,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          -2499.9999728359694,
+          -743.2632582803524
+        ],
+        "objective": 7.815819508328033,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -2348.3219913272355,
+          -404.62672620739386
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.0069911000318825245,
+        "bound_violation_m": 0.0,
+        "boundary_hit": true
+      }
+    ],
+    "uniform_geometry3": [
+      {
+        "position": [
+          868.7376035958805,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1303.5648041347304,
+          -1009.6789597026545
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.004736999981105328,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958802,
+          -1452.6787711743839
+        ],
+        "objective": 0.6570568546072684,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1158.1754528968581,
+          -1382.3207938364922
+        ],
+        "n_iter": 5,
+        "n_objective_evals": 7,
+        "n_gradient_evals": 7,
+        "runtime_s": 0.003670400008559227,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958812,
+          -1452.6787711743877
+        ],
+        "objective": 0.65705685460727,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1448.9541553726026,
+          -637.0371255688168
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0035719999577850103,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "uniform_bestof10": [
+      {
+        "position": [
+          179.32074927147616,
+          1411.2321120297008
+        ],
+        "objective": 1.2897781078719752,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -35.13087645762289,
+          276.7013486454257
+        ],
+        "n_iter": 12,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 14,
+        "runtime_s": 0.008857799926772714,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927149023,
+          1411.2321120296558
+        ],
+        "objective": 1.289778107871974,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          188.47137090844672,
+          845.1676355320915
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0036786000709980726,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376035958805,
+          -1452.6787711744032
+        ],
+        "objective": 0.6570568546072687,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          1303.5648041347304,
+          -1009.6789597026545
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.00352340005338192,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147406,
+          1411.2321120297086
+        ],
+        "objective": 1.2897781078719737,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -1066.0459155175956,
+          1048.719962562598
+        ],
+        "n_iter": 9,
+        "n_objective_evals": 11,
+        "n_gradient_evals": 11,
+        "runtime_s": 0.005137000000104308,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927166528,
+          1411.2321120289919
+        ],
+        "objective": 1.2897781078719708,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          508.7107655100581,
+          748.1138163377577
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.0036840999964624643,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          -2499.9999728359694,
+          -743.2632582803524
+        ],
+        "objective": 7.815819508328033,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -2348.3219913272355,
+          -404.62672620739386
+        ],
+        "n_iter": 8,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 10,
+        "runtime_s": 0.0051499999826774,
+        "bound_violation_m": 0.0,
+        "boundary_hit": true
+      },
+      {
+        "position": [
+          179.32074927147275,
+          1411.2321120297117
+        ],
+        "objective": 1.2897781078719757,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -183.13589413340787,
+          2409.104187789846
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 9,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.004548999946564436,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927147178,
+          1411.232112029723
+        ],
+        "objective": 1.2897781078719845,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -208.5904437299223,
+          -57.99656455620516
+        ],
+        "n_iter": 15,
+        "n_objective_evals": 17,
+        "n_gradient_evals": 17,
+        "runtime_s": 0.009823699947446585,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          868.7376028586139,
+          -1452.678767383414
+        ],
+        "objective": 0.6570568546072701,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          217.92712581224487,
+          -250.2536424830696
+        ],
+        "n_iter": 12,
+        "n_objective_evals": 14,
+        "n_gradient_evals": 14,
+        "runtime_s": 0.010433099931105971,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      },
+      {
+        "position": [
+          179.32074927153107,
+          1411.2321120295032
+        ],
+        "objective": 1.289778107871976,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          -510.99232961013536,
+          828.3441365852627
+        ],
+        "n_iter": 6,
+        "n_objective_evals": 8,
+        "n_gradient_evals": 8,
+        "runtime_s": 0.005822799983434379,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ],
+    "hu_ipopt1": [
+      {
+        "position": [
+          868.7376035958948,
+          -1452.6787711739692
+        ],
+        "objective": 0.6570568546072705,
+        "converged": true,
+        "status": 0,
+        "status_msg": "Algorithm terminated successfully at a locally optimal point, satisfying the convergence tolerances (can be specified by options).",
+        "params": {},
+        "mode": 1,
+        "x0": [
+          758.136030807691,
+          -694.7898890931809
+        ],
+        "n_iter": 7,
+        "n_objective_evals": 15,
+        "n_gradient_evals": 9,
+        "runtime_s": 0.005530499969609082,
+        "bound_violation_m": 0.0,
+        "boundary_hit": false
+      }
+    ]
+  }
+}

@@ -27,13 +27,15 @@ iterations, and dictionary updating otherwise follow the paper's stated flow.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Iterable
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment, minimize
 
 from .clustering import cluster_candidates
+
+INVALID_OBJECTIVE = 1e100
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,17 @@ class MultiSourceConfig:
     ml_bounds_mode: str = "generation_box"
 
     def __post_init__(self) -> None:
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if isinstance(value, (int, float)) and not np.isfinite(value):
+                raise ValueError(f"{item.name} must be finite")
+        for name in ("n_sensors", "n_sources", "grid_points", "candidate_pool_factor",
+                     "sdu_iterations", "fista_max_iter", "bcs_max_iter", "ml_max_iter"):
+            value = getattr(self, name)
+            if not isinstance(value, (int, np.integer)) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.grid_points < 4 or self.fista_tol <= 0:
+            raise ValueError("grid_points must be >=4 and fista_tol positive")
         side = int(round(np.sqrt(self.grid_points)))
         if side * side != self.grid_points:
             raise ValueError("grid_points must be a perfect square (paper uses 441 or 121)")
@@ -143,6 +156,8 @@ class MultiSourceEstimate:
     sparse_threshold_valid: bool = True
     ml_objective_history: tuple[float, ...] = ()
     center_match_history: tuple[tuple[int, ...], ...] = ()
+    status: int = 0
+    status_msg: str = ""
 
 
 @dataclass(frozen=True)
@@ -169,7 +184,7 @@ class SparseRecoveryResult:
 
 
 class SparseCandidateError(RuntimeError):
-    """Raised when sparse candidate extraction leaves fewer than K candidates."""
+    """Raised when sparse candidates cannot form K valid initial centers."""
 
     def __init__(
         self,
@@ -181,6 +196,7 @@ class SparseCandidateError(RuntimeError):
         solver: str = "",
         iteration: int | None = None,
         selection_mode: str = "paper_eq23",
+        reason: str = "",
     ):
         self.threshold = float(threshold)
         self.candidate_count = int(candidate_count)
@@ -189,6 +205,7 @@ class SparseCandidateError(RuntimeError):
         self.solver = str(solver)
         self.iteration = None if iteration is None else int(iteration)
         self.selection_mode = str(selection_mode)
+        self.reason = reason
         where = "" if iteration is None else f" at SDU iteration {iteration}"
         solver_text = "" if not solver else f" ({solver})"
         if self.selection_mode == "paper_eq23":
@@ -199,7 +216,7 @@ class SparseCandidateError(RuntimeError):
             suffix = "fewer than K positive spatial peaks were recovered"
         super().__init__(
             f"{detail}{solver_text}{where} retained {candidate_count} "
-            f"candidates for K={n_sources}; {suffix}"
+            f"candidates for K={n_sources}; {reason or suffix}"
         )
 
 
@@ -952,11 +969,21 @@ def sparse_kmeans_initializer(
     # unchanged.  The experimental spatial path deliberately admits only positive
     # peaks, so clipping here is a no-op there and keeps the weighted center valid.
     ww = s[mask] if cfg.candidate_selection == "paper_eq23" else np.maximum(s[mask], 0.0)
-    if len(pts) == cfg.n_sources:
-        centers = pts.copy()
-    else:
-        clusters = cluster_candidates(pts, k=cfg.n_sources, seed=seed)
-        centers = weighted_cluster_centers(pts, ww, clusters.labels, cfg.n_sources)
+    try:
+        if not np.all(np.isfinite(ww)) or not np.any(ww != 0):
+            raise ValueError("zero or non-finite selected weights")
+        if len(np.unique(pts, axis=0)) < cfg.n_sources:
+            raise ValueError("fewer than K distinct selected coordinates")
+        if len(pts) == cfg.n_sources:
+            centers = pts.copy()
+        else:
+            clusters = cluster_candidates(pts, k=cfg.n_sources, seed=seed)
+            centers = weighted_cluster_centers(pts, ww, clusters.labels, cfg.n_sources)
+        if not np.all(np.isfinite(centers)):
+            raise ValueError("non-finite weighted centers")
+    except (ValueError, RuntimeError) as exc:
+        raise SparseCandidateError(thr, len(pts), nonzero, cfg.n_sources, solver=recovery.solver,
+                                   selection_mode=cfg.candidate_selection, reason=str(exc)) from exc
     return SparseInitialization(
         centers, s, mask, thr, nonzero,
         solver=recovery.solver,
@@ -1018,8 +1045,9 @@ def fenton_wilkinson_objective(
     positions = x[: 2 * K].reshape(K, 2)
     powers = x[2 * K : 3 * K]
     sigma_db = float(x[-1])
-    if np.any(powers <= 0) or sigma_db <= 0:
-        return 1e100
+    if (not np.all(np.isfinite(x)) or np.any(powers <= 0) or sigma_db <= 0
+        or not np.all(np.isfinite(observed)) or np.any(np.asarray(observed) <= 0)):
+        return INVALID_OBJECTIVE
     # SLSQP may probe extreme positive P/sigma values when the paper-fidelity
     # ``positive_only`` domain audit is enabled.  Such probes are outside the
     # representable floating-point range of the F-W moments; treat them as an
@@ -1030,12 +1058,12 @@ def fenton_wilkinson_objective(
                 sensors, positions, powers, sigma_db, cfg.path_loss_exponent
             )
     except (FloatingPointError, OverflowError):
-        return 1e100
+        return INVALID_OBJECTIVE
     if not (np.all(np.isfinite(mu)) and np.all(np.isfinite(var_log))):
-        return 1e100
+        return INVALID_OBJECTIVE
     y = np.log(np.maximum(np.asarray(observed, dtype=float), np.finfo(float).tiny))
     obj = np.log(var_log) + np.square(y - mu) / var_log
-    return float(np.sum(obj)) if np.all(np.isfinite(obj)) else 1e100
+    return float(np.sum(obj)) if np.all(np.isfinite(obj)) else INVALID_OBJECTIVE
 
 
 def refine_ml_slsqp(
@@ -1048,6 +1076,12 @@ def refine_ml_slsqp(
 ) -> MultiSourceEstimate:
     """Refine the F-W ML objective with SLSQP in dimensionless coordinates."""
     K = cfg.n_sources
+    observed = np.asarray(observed, dtype=float)
+    sensors = np.asarray(sensors, dtype=float)
+    if (sensors.shape != (len(observed), 2) or observed.ndim != 1
+        or not np.all(np.isfinite(observed)) or np.any(observed <= 0)
+        or not np.all(np.isfinite(sensors))):
+        raise ValueError("finite sensors and strictly positive finite RSS are required")
     p0 = np.asarray(initial_positions, dtype=float).reshape(K, 2)
     pow0 = np.asarray(initial_powers_mw, dtype=float).reshape(K)
     power_scale = 0.5 * (cfg.power_low_mw + cfg.power_high_mw)
@@ -1094,16 +1128,24 @@ def refine_ml_slsqp(
         options={"maxiter": cfg.ml_max_iter, "ftol": 1e-9, "disp": False},
     )
     x = pack_real(np.asarray(result.x, dtype=float))
+    final_objective = fenton_wilkinson_objective(x, observed, sensors, cfg)
+    feasible = all((lo is None or val >= lo - 1e-10) and
+                   (hi is None or val <= hi + 1e-10)
+                   for val, (lo, hi) in zip(result.x, bounds))
+    accepted = bool(result.success and feasible and np.all(np.isfinite(x))
+                    and np.isfinite(final_objective) and final_objective < INVALID_OBJECTIVE)
     return MultiSourceEstimate(
         positions=x[: 2 * K].reshape(K, 2),
         powers_mw=x[2 * K : 3 * K].copy(),
         shadow_sigma_db=float(x[-1]),
-        objective=float(result.fun),
-        converged=bool(result.success and np.isfinite(result.fun)),
+        objective=final_objective,
+        converged=accepted,
         iterations=1,
         sparse_support_size=0,
         sparse_centers=p0.copy(),
-        ml_objective_history=(float(result.fun),),
+        ml_objective_history=(final_objective,),
+        status=int(result.status),
+        status_msg=str(result.message) + ("; invalid final likelihood or feasibility" if result.success and not accepted else ""),
     )
 
 def _replace_weak_grid_points(grid: np.ndarray, sparse_weights: np.ndarray, positions: np.ndarray) -> np.ndarray:
@@ -1164,6 +1206,7 @@ def estimate_multisource(
                 solver=exc.solver or cfg.sparse_method,
                 iteration=i + 1,
                 selection_mode=exc.selection_mode,
+                reason=exc.reason,
             ) from exc
         centers = init.centers
         if last_est is not None:
@@ -1196,6 +1239,8 @@ def estimate_multisource(
 
         last_est = refine_ml_slsqp(observed, sensors, centers, powers, sigma_db, cfg)
         objective_history.append(float(last_est.objective))
+        if not last_est.converged:
+            break  # a failed ML point must not seed the next dictionary update
         powers = last_est.powers_mw.copy()
         sigma_db = last_est.shadow_sigma_db
         if i + 1 < n_iter:
@@ -1208,7 +1253,7 @@ def estimate_multisource(
         shadow_sigma_db=last_est.shadow_sigma_db,
         objective=last_est.objective,
         converged=last_est.converged,
-        iterations=n_iter,
+        iterations=len(objective_history),
         sparse_support_size=int(last_init.mask.sum()),
         sparse_centers=last_init.centers.copy(),
         sparse_threshold=float(last_init.threshold),
@@ -1216,6 +1261,8 @@ def estimate_multisource(
         sparse_threshold_valid=True,
         ml_objective_history=tuple(objective_history),
         center_match_history=tuple(match_history),
+        status=last_est.status,
+        status_msg=last_est.status_msg,
     )
 
 
@@ -1224,8 +1271,10 @@ def matched_position_errors(true_positions: np.ndarray, estimated_positions: np.
     est = np.atleast_2d(np.asarray(estimated_positions, dtype=float))
     if true.shape != est.shape:
         raise ValueError(f"true and estimated source arrays must have same shape, got {true.shape} vs {est.shape}")
+    if true.ndim != 2 or true.shape[1] != 2 or not np.all(np.isfinite([true, est])):
+        raise ValueError("source coordinates must be finite (K,2) arrays")
     d = _pairwise_distances(true, est)
-    rows, cols = linear_sum_assignment(d)
+    rows, cols = linear_sum_assignment(d**2)
     return d[rows, cols]
 
 

@@ -1,0 +1,54 @@
+\documentclass[8pt]{article}
+
+\usepackage[usenames,dvipsnames]{color,xcolor}
+
+\usepackage{tikz}
+\usetikzlibrary{calc,shapes}
+\usetikzlibrary{arrows,decorations.pathreplacing,patterns,decorations.text}
+\usetikzlibrary{mindmap,backgrounds,shadows,positioning}
+\usepackage{pifont}
+
+\usepackage[active,tightpage]{preview}
+\PreviewEnvironment{tikzpicture}
+\setlength\PreviewBorder{1mm}%
+
+
+
+
+\begin{document}
+\pagestyle{empty}
+
+
+\begin{tikzpicture}[cap=round,scale=1.7]
+ 
+\draw[rounded corners=2mm,draw=black] (5,.5) rectangle (10,1.5); 
+\draw[-stealth,line width=2pt,fill=black,draw=black,xshift=1mm] (11.1,1) -- (11.5,1);
+\draw[draw=black,fill=white] (10.6,1) circle (.6) node[]{Server}
+node[below=+1cm,text width =4cm,xshift=.5cm]{$f_{S_g}(t)$: Packets service time i.i.d. distribution}
+node[below=+2cm,text width =4cm,xshift=.5cm]{$\mu_g$: Service rate };
+
+\foreach \x in {1,...,5}{
+	\draw[yshift=-2.5mm,xshift={5.4cm+16*\x},fill=gray,draw=none](1,1)rectangle(1.5,1.5);
+ }
+
+\draw[-stealth,line width=2pt,fill=black,draw=black] (4.8,1) -- (5.5,1) node[black,yshift=0cm,xshift=-3cm,text width= 4cm] {Packets enter with the i.i.d. inter-arrival time distribution $f_{T_g}(t)$ and rate $\lambda_g$.};
+
+\node at(12.6,1)[black,xshift=1mm,text width= 3.2cm] { Packets depart the system with rate $\gamma$.};
+
+    \draw[decorate,draw=black!80,decoration={brace,raise=3pt,amplitude=5pt},line width=.5pt] (7,1.5)--(9.7,1.5) node[midway,above=8pt,black!80,align=flush center,text width =4cm]{ Packets wait in the buffer};
+ 
+ 
+%\begin{scope}[scale=4]
+%\draw[-latex](0,0)--(2,0);
+%\draw[fill=black](0,0)circle(.1mm) node[below]{$0$};
+%\draw[fill=black](.6,0)circle(.1mm)node[below]{$t_2$};
+%\draw[fill=black](1,0)circle(.1mm)node[below]{$t_3$};
+%\draw[fill=black](1.2,0)circle(.1mm)node[below]{$t_4$};
+%\draw[fill=black](1.7,0)circle(.1mm)node[below]{$t_5$};
+%\end{scope}
+ 
+ 
+ 
+\end{tikzpicture}
+
+\end{document}

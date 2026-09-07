@@ -1,0 +1,51 @@
+\documentclass[border={-2mm -1mm -2.5mm -1mm}]{standalone}
+
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{calc,shapes,arrows}
+
+
+\begin{document}
+\pagestyle{empty}
+\begin{tikzpicture}
+\def \dis {1.2}
+\def \len {4}
+\draw [fill=black](0,{\dis*(0)})circle(.5mm) node[left] {$\lambda_{g}^{4}$};
+\draw [fill=black](0,{\dis*(1)})circle(.5mm) node[left] {$\lambda_{g}^{3}$};
+\draw [fill=black](0,{\dis*(2)})circle(.5mm) node[left] {$\lambda_{g}^{2}$};
+\draw [fill=black](0,{\dis*(3)})circle(.5mm) node[left] {$\lambda_{g}^{1}$};
+
+\draw [fill=black](\len,{\dis*(0)})circle(.5mm) node[right] {$\gamma^{4}=\lambda_{g}^{4}$};	
+\draw [fill=black](\len,{\dis*(1)})circle(.5mm) node[right] {$\gamma^{3}=\lambda_{g}^{3}$};	
+\draw [fill=black](\len,{\dis*(2)})circle(.5mm) node[right] {$\gamma^{2}=\lambda_{g}^{2}$};	
+\draw [fill=black](\len,{\dis*(3)})circle(.5mm) node[right] {$\gamma^{1}=\lambda_{g}^{1}$};	
+
+\draw [-latex] (0,{\dis*(1)})--(\len,{\dis*(1)}) node [sloped,midway,fill=white,xshift=-1cm]{$p_{33}$};
+\draw [-latex] (0,{\dis*(1)})--(\len,{\dis*(0)}) node [sloped,midway,fill=white,xshift=-.4cm]{$p_{34}$};
+
+\draw [-latex] (0,{\dis*(0)})--(\len,{\dis*(0)}) node [sloped,midway,fill=white,xshift=-.2cm]{$p_{44}$};
+
+\draw [-latex] (0,{\dis*(2)})--(\len,{\dis*(2)}) node [sloped,midway,fill=white,xshift=1cm]{$p_{22}$};
+\draw [-latex] (0,{\dis*(2)})--(\len,{\dis*(1)}) node [sloped,midway,fill=white,xshift=1cm]{$p_{23}$};
+\draw [-latex] (0,{\dis*(2)})--(\len,{\dis*(0)}) node [sloped,midway,fill=white,xshift=1cm]{$p_{24}$};
+
+\draw [-latex] (0,{\dis*(3)})--(\len,{\dis*(3)}) node [sloped,midway,fill=white,xshift=.1cm]{$p_{11}$};
+\draw [-latex] (0,{\dis*(3)})--(\len,{\dis*(2)}) node [sloped,midway,fill=white,xshift=-.1cm]{$p_{12}$};
+\draw [-latex] (0,{\dis*(3)})--(\len,{\dis*(1)}) node [sloped,midway,fill=white,xshift=-1.1cm]{$p_{13}$};
+\draw [-latex] (0,{\dis*(3)})--(\len,{\dis*(0)}) node [sloped,midway,fill=white,xshift=-.9cm]{$p_{14}$};
+
+
+\node at(-2.5,2)[]{
+$
+	\begin{bmatrix}
+	p_{11}  &  p_{12} &  p_{13}  & p_{14} \\
+	0            &  p_{22}  & p_{23} &  p_{24}\\
+	0            &  0  & p_{33} &  p_{34}\\
+	0            & 0              & 0   &  p_{44}\\
+	\end{bmatrix}$};
+\node at(-2.5,3.3)[]{matrix $\mathcal{P}_d$};
+\node at(-.5,4.5)[text width=2.5cm,align=center]{Packets arrival rate};
+\node at(4.2,4.5)[text width=2.5cm,align=center]{Packets departure rate};
+
+\end{tikzpicture}
+\end{document}

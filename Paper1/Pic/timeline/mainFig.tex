@@ -1,0 +1,45 @@
+
+\documentclass{article}
+
+\usepackage[usenames,dvipsnames]{color,xcolor}
+
+\usepackage{tikz}
+\usetikzlibrary{calc,shapes,arrows}
+
+\usepackage[active,tightpage]{preview}
+\PreviewEnvironment{tikzpicture}
+\setlength\PreviewBorder{1mm}%
+
+
+\begin{document}
+\pagestyle{empty}
+	\begin{tikzpicture}[font=\small]
+	\draw[latex-latex](-1,0)--(.7\linewidth,0) node[at end, below]{$+\infty$}node[at start, below]{$-\infty$};
+	\draw[-](.35\linewidth,-.1)--(.35\linewidth,.2) node[below=5pt]{0};
+	
+	\node at(0,2)[text width=3.8cm,align=center]{Packets generation started at infinitely long ago};
+	\draw [-latex] plot [smooth] coordinates {(0,1.3)(.1,1) (-1,.7) (-.5,0) };
+	
+	\node at(.35\linewidth,2)[text width=3.8cm,align=center]{Alice has reached steady state};
+	\draw [-latex] plot [smooth] coordinates {(.35\linewidth,1.3)(.35\linewidth+6,1) (.35\linewidth-6,.7) (.35\linewidth,.2) };
+	\def\b{-1.3cm}
+	\def\a{-2cm}
+	\draw[-latex,gray](.35\linewidth+\b,0)--(.348\linewidth,{\a+.1cm});
+	\draw[fill=black,draw=none,xshift=\b](.08\linewidth,0)circle(.6mm) node[below]{$t_{-3}$}node[above]{$s_{-3}$};
+	\draw[fill=black,draw=none,xshift=\b](.17\linewidth,0)circle(.6mm) node[below]{$t_{-2}$}node[above]{$s_{-2}$};
+	\draw[fill=black,draw=none,xshift=\b](.25\linewidth,0)circle(.6mm) node[below]{$t_{-1}$}node[above]{$s_{-1}$};
+	\draw[fill=black,draw=none,xshift=\b](.35\linewidth,0)circle(.6mm) node[below]{$t_{0}$}node[above]{$s_{0}$};
+	\draw[fill=black,draw=none,xshift=\b](.52\linewidth,0)circle(.6mm) node[below]{$t_{1}$}node[above]{$s_{1}$};
+	\draw[fill=black,draw=none,xshift=\b](.63\linewidth,0)circle(.6mm) node[below]{$t_{2}$}node[above]{$s_{2}$};
+	\draw[latex-latex,yshift=\a](-1,0)--(.7\linewidth,0) node[at end, below]{$+\infty$}node[at start, below]{$-\infty$};
+	\draw[-,yshift=\a](.35\linewidth,-.1)--(.35\linewidth,.2);
+	\draw[fill=black,draw=none,yshift=\a](.08\linewidth,0)circle(.6mm) node[below]{$\tau_{-3}$}node[above]{$s_{-3}$};
+	\draw[fill=black,draw=none,yshift=\a](.17\linewidth,0)circle(.6mm) node[below]{$\tau_{-2}$}node[above]{$s_{-2}$};
+	\draw[fill=black,draw=none,yshift=\a](.25\linewidth,0)circle(.6mm) node[below]{$\tau_{-1}$}node[above]{$s_{-1}$};
+	\draw[fill=black,draw=none,yshift=\a](.35\linewidth,0)circle(.6mm) node[below]{$\tau_{0}=0$}node[above]{$s_{0}$};
+	\draw[fill=black,draw=none,yshift=\a](.52\linewidth,0)circle(.6mm) node[below]{$\tau_{1}$}node[above]{$s_{1}$};
+	\draw[fill=black,draw=none,yshift=\a](.63\linewidth,0)circle(.6mm) node[below]{$\tau_{2}$}node[above]{$s_{2}$};
+	\node at(-3,0) [align=left]{$M= \{t_{l},s_{l}\}_{l=-\infty}^{\infty}$};
+	\node at(-3,\a) [align=left]{$M_{0}= \{\tau_{l},s_{l}\}_{l=-\infty}^{\infty}$};
+	\end{tikzpicture}
+\end{document}

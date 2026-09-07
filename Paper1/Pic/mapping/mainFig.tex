@@ -1,0 +1,53 @@
+\documentclass[8pt]{article}
+
+\usepackage[usenames,dvipsnames]{color,xcolor}
+
+\usepackage{tikz}
+\usetikzlibrary{calc,shapes}
+\usetikzlibrary{arrows,decorations.pathreplacing,patterns,decorations.text}
+\usetikzlibrary{mindmap,backgrounds,shadows,positioning}
+\usepackage{pifont}
+
+\usepackage[active,tightpage]{preview}
+\PreviewEnvironment{tikzpicture}
+\setlength\PreviewBorder{1mm}%
+
+
+
+
+\begin{document}
+\pagestyle{empty}
+
+
+\begin{tikzpicture}
+\def \diss {1}
+\draw [fill=black](0,{\diss*(0)})circle(.5mm) node[left] {$\lambda_{g}^{7}=610$};
+\draw [fill=black](0,{\diss*(1)})circle(.5mm) node[left] {$\lambda_{g}^{6}=520$};
+\draw [fill=black](0,{\diss*(2)})circle(.5mm) node[left] {$\lambda_{g}^{5}=480$};
+\draw [fill=black](0,{\diss*(3)})circle(.5mm) node[left] {$\lambda_{g}^{4}=400$};
+\draw [fill=black](0,{\diss*(4)})circle(.5mm) node[left] {$\lambda_{g}^{3}=350$};
+\draw [fill=black](0,{\diss*(5)})circle(.5mm) node[left] {$\lambda_{g}^{2}=230$};
+\draw [fill=black](0,{\diss*(6)})circle(.5mm) node[left] {$\lambda_{g}^{1} = 100$};
+
+\draw [fill=black](8,{\diss*(0)})circle(.5mm) node[right] {$\gamma^{7}=\lambda_{g}^{7} = 610$};	
+\draw [fill=black](8,{\diss*(1)})circle(.5mm) node[right] {$\gamma^{6}=\lambda_{g}^{6} = 520$};	
+\draw [fill=black](8,{\diss*(2)})circle(.5mm) node[right] {$\gamma^{5}=\lambda_{g}^{5} = 480$};	
+\draw [fill=black](8,{\diss*(3)})circle(.5mm) node[right] {$\gamma^{4}=\lambda_{g}^{4} = 400$};	
+\draw [fill=black](8,{\diss*(4)})circle(.5mm) node[right] {$\gamma^{3}=\lambda_{g}^{3} = 350$};	
+\draw [fill=black](8,{\diss*(5)})circle(.5mm) node[right] {$\gamma^{2}=\lambda_{g}^{2} = 230$};	
+\draw [fill=black](8,{\diss*(6)})circle(.5mm) node[right] {$\gamma^{1}=\lambda_{g}^{1} = 100$};	
+
+\draw [-latex] (0,{\diss*(4)})--(8,{\diss*(4)}) node[sloped,fill=white,midway,xshift=2cm]{$\lambda_{d}^{1}=0$};
+\draw [-latex] (0,{\diss*(4)})--(8,{\diss*(3)}) node[sloped,fill=white,midway,xshift=2cm]{$\lambda_{d}^{2}=50$};
+\draw [-latex] (0,{\diss*(4)})--(8,{\diss*(2)}) node[sloped,fill=white,midway,xshift=2cm]{$\lambda_{d}^{3}=130$};
+\draw [-latex] (0,{\diss*(4)})--(8,{\diss*(1)}) node[sloped,fill=white,midway,xshift=2cm]{$\lambda_{d}^{4}=170$};
+\draw [-latex] (0,{\diss*(4)})--(8,{\diss*(0)}) node[sloped,fill=white,midway,xshift=2cm]{$\lambda_{d}^{5}=260$};
+
+\draw[decorate,draw=black!80,decoration={brace,raise=3pt,amplitude=5pt},line width=.5pt] (-2,0)--(-2,6) node[midway,xshift=-5mm,black!80,rotate=90]{The set of potential  generation rate ($\Lambda_{g}$)};
+
+\draw[decorate,draw=black!80,decoration={brace,raise=3pt,amplitude=5pt},line width=.5pt] (11,6)--(11,0) node[midway,xshift=5mm,black!80,rotate=270]{The candidate set of departure rate ($\subseteq\Lambda_{g}$)};
+
+\draw [dashed](5.9,2.6) ellipse (1.2cm and 2.4cm)  node[above=2.3cm]{$\Theta_{\lambda_g^{3}}$};
+\end{tikzpicture}
+
+\end{document}

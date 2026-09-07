@@ -1,0 +1,1493 @@
+
+--- PAGE 1 ---
+arXiv:2505.13070v1  [eess.SY]  19 May 2025
+RSS-Based Localization: Ensuring Consistency
+and Asymptotic Eﬃciency
+Shenghua Hu 1, Guangyang Zeng 2, Wenchao Xue 1, Haitao Fang 1, Junfeng Wu 2,
+and Biqiang Mu 1
+1State Key Laboratory of Mathematical Sciences, Academy of Mat hematics and
+Systems Science, Chinese Academy of Sciences, Beijing 100190, Ch ina,
+hushenghua17@mails.ucas.ac.cn; wenchaoxue@amss.ac.cn ;
+htfang@iss.ac.cn; bqmu@amss.ac.cn
+2School of Data Science, Chinese University of Hong Kong, Shenzhe n, Shenzhen,
+China, zengguangyang@cuhk.edu.cn; junfengwu@cuhk.edu.cn
+June 11, 2025
+Abstract
+We study the problem of signal source localization using received sign al strength
+measurements. We begin by presenting veriﬁable geometric conditio ns for sensor de-
+ployment that ensure the model’s asymptotic localizability. Then we es tablish the
+consistency and asymptotic eﬃciency of the maximum likelihood (ML) e stimator.
+However, computing the ML estimator is challenging due to its reliance on solv-
+ing a non-convex optimization problem. To overcome this, we propos e a two-step
+estimator that retains the same asymptotic properties as the ML e stimator while
+oﬀering low computational complexity—linear in the number of measur ements. The
+main challenge lies in obtaining a consistent estimator in the ﬁrst step. To address
+this, we construct two linear least-squares estimation problems by applying alge-
+braic transformations to the nonlinear measurement model, leading to closed-form
+solutions. In the second step, we perform a single Gauss-Newton it eration using
+the consistent estimator from the ﬁrst step as the initialization, ac hieving the same
+asymptotic eﬃciency as the ML estimator. Finally, simulation results v alidate the
+theoretical property and practical eﬀectiveness of the propos ed two-step estimator.
+Keywords: Received signal strength, Source localization Asymptotic localizability,
+Consistency, Asymptotic eﬃciency, Two-step estimators
+1 Introduction
+Signal source localization is the process of determining th e location of signal source
+from measurements collected by sensors. It plays a crucial r ole in a wide range of appli-
+cations, including radar, sonar, wireless networks, cogni tive radio networks, multimedia
+1
+
+--- PAGE 2 ---
+systems [1–3], where accurate source location determinati on is essential. The methods
+for signal source localization depend on the signal’s chara cteristics, the surrounding en-
+vironment, and the sensors used. Generally, these methods a re categorized based on
+the types of measurements they utilize, such as the time of ar rival (TOA) [4–6], time
+diﬀerence of arrival (TDOA) [7–9], angle of arrival (AOA) [10 –12], and received sig-
+nal strength (RSS) [13–18]. Among these, RSS-based localiz ation stands out due to its
+simple implementation, low cost, and minimal communicatio n requirements [15, 19, 20].
+RSS measurements can be easily obtained by most wireless dev ices [14]. Moreover,
+compared to TOA localization, RSS-based localization does not require clock time syn-
+chronization [13]. These advantages make RSS-based locali zation methods particularly
+attractive for applications such as indoor geolocation whe re GPS is ineﬀective, surveil-
+lance and military operations [21, 22]. Therefore, this pap er focuses on signal source
+localization using RSS measurements.
+RSS-based localization is essentially equivalent to TOA lo calization in the absence
+of noise since the RSS measurement is a bijection of range mea surement. However, in
+practical scenarios, RSS measurements are often corrupted by noise, requiring the source
+coordinates to be deduced from noisy data. Therefore, RSS so urce localization is a typ-
+ical parameter estimation problem. The maximum likelihood (ML) and least squares
+(LS) estimators are the most commonly utilized estimators f or source localization. In
+most cases, the measurement noise is assumed to be independe nt and identically dis-
+tributed (i.i.d.) Gaussian random variables, which makes t he two estimators equivalent.
+Even for the simple Gaussian noise, it is challenging to solv e the ML or LS estimator
+due to the associated non-convex optimization problems.
+For RSS-based localization, there are primarily two kinds o f methods for solving
+the ML and LS estimators: the iteration-based and relaxatio n-based methods. The
+iteration-based methods typically employ iterative optim ization algorithms, such as gra-
+dient descent, Gauss-Newton (GN), and Levenberg-Marquard t methods, to search for
+the global optimum of the ML and LS estimation problems [23,2 4]. The gradient descent
+method with a weighted least squares (WLS) initialization i s applied to localize the true
+source in [25]. In [26], the source location is iteratively d etermined using ranges estimated
+via an empirical Bayesian method, which assesses the distan ces between sensors and the
+signal source. The relaxation-based methods utilize measu rement model linearization,
+loss function approximation, and constraint relaxation to approximately solve the ML
+and LS estimation problems. Under the small noise assumptio n, the linearization of the
+RSS-based measurement model introduces an auxiliary param eter and a norm constraint
+associated with the true source, leading to constrained lin ear LS or WLS estimation prob-
+lems [13, 19, 20, 27–29]. The constrained linear LS problems are typically solved using
+semideﬁnite programming (SDP) [27] or second-order cone pr ogramming [30], while the
+linear WLS problems are addressed using approximated covar iance matrices and norm
+constraints [13], approximated ranges from the LS solution [28], or an eigenvalue method
+aided by a customized transformation function [29].
+Existing approaches to RSS-based localization face limita tions. The iterative op-
+timization methods suﬀer from high computational complexit y and often converge to
+2
+
+--- PAGE 3 ---
+a stationary point rather than the global solution. The rela xation-based methods typi-
+cally introduce asymptotic bias stemming from small-noise approximations. Particularly,
+this bias increases as noise levels increase. Moreover, the SDP-based relaxed problems
+are computationally expensive to solve. Overall, existing methods lack consistency and
+asymptotic eﬃciency 1. Furthermore, the fundamental question of asymptotic loca liz-
+ability2 for RSS-based localization has yet to be suﬃciently explore d in the literature.
+To address these gaps, this paper makes two key contribution s: (i) we establish the
+asymptotic localizability of RSS-based localization; (ii ) we develop an estimator that is
+consistent and asymptotically eﬃcient with low computatio nal complexity.
+To establish asymptotic localizability, we develop veriﬁa ble geometric conditions for
+sensor deployment, such as non-cohyperplanarity and non-c ohypersphericity. These con-
+ditions ensure that the sensor network can uniquely determi ne the true source asymp-
+totically. To obtain a consistent and asymptotically eﬃcie nt estimator for RSS-based
+localization, we ﬁrst develop the ML estimator and rigorous ly prove its consistency and
+asymptotic eﬃciency under suitable conditions. However, t he non-convex nature of the
+ML estimator poses challenges for accurate and eﬃcient comp utation. To address the
+challenges, we introduce a two-step estimator: (i) derivin g a consistent estimator of the
+source location; (ii) running a single GN iteration using th is consistent estimator as the
+initial value. A key advantage of the two-step estimator is i ts guaranteed asymptotic
+eﬃciency when the initial consistent estimator has a conver gence rate of Op(1/√n) [31],
+where n is the number of measurements. The two-step estimator has be en success-
+fully applied in parameter estimation of nonlinear rationa l models [32], and TOA and
+TDOA-based localization [6, 9]. Therefore, the key to obtai ning the asymptotically ef-
+ﬁcient estimator of the RSS-based localization lies in deri ving a consistent estimator
+with the convergence rate of Op(1/√n). This is accomplished through the LS estimators
+associated with RSS-based localization.
+Deriving a consistent estimator for RSS-based localizatio n is challenging due to the
+composite structure of logarithmic and norm functions in th e measurement model, as
+shown in (3). For known noise variance, through appropriate model transformation, we
+obtain a linear regression model where the parameter vector comprises the true source
+and its inner product. The resulting unconstrained linear L S estimator provides a con-
+sistent estimator for the true source with the rate Op(1/√n), which removes the norm
+constraint on the parameter vector and avoids the need to sol ve the constrained non-
+convex optimization problems as in the relaxation-based me thods. For unknown noise
+variance, the method remains similar but requires augmenti ng the parameter vector with
+an additional constant and introducing an extra assumption on sensor deployment ge-
+ometry to obtain a consistent estimator for the true source w ith the rate Op(1/√n). The
+1“Consistency” refers to the estimator converging to the tru e value as the number of measurements
+increases, while “asymptotic eﬃciency” means that, as the n umber of measurements grows, the mean
+squared error (MSE) approaches the Cram´ er-Rao lower bound (CRLB), the theoretical minimum MSE
+for any unbiased estimator.
+2“Asymptotic localizability” describes the property that t he source location can be uniquely deter-
+mined asymptotically using available measurements. This c oncept is rigorously formalized in Deﬁnition
+2.
+3
+
+--- PAGE 4 ---
+computational complexity of our two-step estimator is domi nated by the LS estimation
+and a single GN iteration, resulting in linear scaling with t he number of measurements
+and ensuring high eﬃciency.
+The proposed two-step estimator achieves asymptotic eﬃcie ncy and computational
+eﬃciency, ensuring optimal estimation accuracy with low co mputational resource for
+large-scale RSS measurements. Localization based on massi ve RSS measurements is
+widely applicable in practical scenarios, particularly du e to the simplicity and low cost
+of RSS devices, which enable scalable deployment. The growi ng prevalence of wireless
+devices and networks has further increased the availabilit y of RSS observation points
+[33]. Additionally, massive multiple-input multiple-out put (MIMO) technology—a key
+enabler of 5G [34]—enhances the large-scale collection of R SS measurements for user
+positioning [35].
+The rest of the paper is organized as follows. Section 2 formu lates RSS-based local-
+ization problem. Section 3 develops suﬃcient geometric con ditions for guaranteeing the
+asymptotic localizability. Section 4 introduces the ML est imator and the two-step esti-
+mator. Section 5 represents the √n-consistent estimator for the RSS-based localization.
+Section 6 presents the algorithm for the two-step estimator with the analysis of compu-
+tational complexity. Section 7 demonstrates the estimatio n accuracy and computational
+eﬃciency of the estimator using extensive Monte-Carlo simu lations. Finally, Section 8
+concludes the paper. The proofs of all the theorems, proposi tions and lemmas in the
+main body of the paper can be found in the Appendix A.
+Notation. In this paper, E and V denote the expectation and variance with respect
+to the distribution of the noise, respectively, unless othe rwise speciﬁed. The superscript
+(·)0 indicates the true or noise-free value of a given quantity. F or a sequence of random
+variables Xn, the notation Xn = Op(cn) means that Xn/cn is bounded in probability,
+while Xn =op(cn) indicates that Xn/cn converges to zero in probability. Lastly, ∇ and
+∇2 denote the ﬁrst and second order diﬀerential operators, resp ectively.
+2 Problem formulation for RSS-based localization
+In this section, we propose the problem formulation for RSS- based source localization.
+Suppose there are n sensors scattered in an m-dimensional space, where m = 2 or
+m = 3. Let p0 ∈ Rm denote the coordinates of the signal source, which are unkno wn
+and need to be estimated using the RSS measurements. Let pi ∈ Rm represent the
+coordinates of sensor i, i = 1,...,n , which are known exactly. Let
+di
+△
+= ‖pi −p0‖
+represent the distance between sensor i and the source. In the absence of disturbance,
+the noise-free signal strength received by sensor i is given by:
+P 0
+i =P0
+/
+dα
+i, i = 1,...,n, (1)
+where P0 is a positive constant associated with factors aﬀecting sign al strength, and α
+is the path loss exponent, typically ranging from 1 to 5 depen ding on the propagation
+4
+
+--- PAGE 5 ---
+environment, with α = 2 corresponding to free-space conditions [13]. The model i n (1)
+is also known as the Friis free space equation [36]. The obser ved RSS in decibel scale is
+given by
+10 log10(Pi) = 10 log 10(P0) − 10α log10(di) +εi, i = 1,...,n, (2)
+where log 10(·) denotes the logarithm of a positive number with base 10 and εi is the
+measurement noise.
+Remark 1. Diﬀerent formulations of the RSS model can be found in the lit erature
+[27–29], but they all share the same underlying Friis model (1).
+For the model (2), we make the following assumption.
+Assumption 1. (i) The constants α and P0 are known exactly.
+(ii) The noises {εi}n
+i=1 are i.i.d. Gaussian random variables with mean zero and ﬁnit e
+varianceσ2.
+Remark 2. The constants α and P0 are usually supposed to be known in prior through
+a testing and calibration campaign [13, 37–39]. The measurem ent model (2) has been
+validated to follow the log-normal shadowing nature, i.e. t he noises {εi}n
+i=1 are i.i.d.
+additive Gaussian random variables [37, 40].
+Under Assumption 1, deﬁne the equivalent RSS measurements a nd equivalent mea-
+surement noises as
+yi
+△
+= − log10(Pi) − log10(P0)
+α , ωi
+△
+= − εi
+10α, i = 1,...,n.
+This yields the following equivalent RSS measurement model :
+yi = log 10(di) +ωi, i = 1,...,n, (3)
+where {yi}n
+i=1 are available equivalent measurements and {ωi}n
+i=1 are i.i.d. Gaussian ran-
+dom variables with mean zero and ﬁnite variance σ2/(100α2). In what follows, we focus
+on the equivalent model (3). Therefore, RSS-based localiza tion problem is to determine
+the true source corrdinates p0 using the sensor corrdinates and the corresponding RSS
+measurements {pi,yi,i = 1,...,n }.
+3 Asymptotic localizability of RSS-based localization
+In this section, we present suﬃcient conditions on sensor ge ometric deployment to
+ensure the asymptotic localizability of RSS-based localiz ation.
+Assumption 2. The source p0 lies within a bounded set P 0, and the sensors pi, for
+i = 1 ,...,n , belong to a bounded set P, independent of n. Moreover, the sets are
+disjoint, i.e., P 0 ∩ P = ∅.
+5
+
+--- PAGE 6 ---
+In practice, Assumption 2 is readily fulﬁlled because senso rs cannot be positioned
+arbitrarily far from the source. Additionally, the set P 0 can always be deﬁned as a
+compact region surrounding the source, without needing pri or knowledge of the source’s
+precise location.
+Deﬁnition 1. Letx1,...,x n be a sequence in a measurable space (Ω, F). The empirical
+distribution Pn is the discrete probability measure on (Ω, F) deﬁned by Pn
+△
+= 1
+n
+n∑
+i=1
+δxi,
+whereδxi is the Dirac measure at xi, i.e., δxi(A) = 1{xi∈A} for A ∈ F .
+Assumption 3. (i) The empirical distribution function Fn of the sensor sequence
+p1,p 2,... converges to a distribution function Fµ and the probability measure induced
+by the distribution Fµ is denoted by µ;
+(ii) For any positive integer n, the sensors p1,...,p n do not lie on a line when m = 2,
+nor on a plane when m = 3 . Moreover, there does not exist any subset P ′ of P
+with µ(P ′) = 1 such that P ′ lies entirely on a line for m = 2 , or on a plane for
+m = 3.
+Denote byfi(p)
+△
+= log 10(‖pi −p‖) the predictive RSS for model (3) for sensor i, where
+i = 1,...,n and deﬁne
+hn(p)
+△
+= 1
+n
+n∑
+i=1
+(fi(p) −fi(p0))2. (4)
+We now present the deﬁnition of asymptotic localizability f or RSS-based localization.
+Deﬁnition 2. For the model (3), the true signal source p0 is called asymptotically local-
+izable if hn(p) has a limit function and the limit function, denoted by h(p)
+△
+= lim
+n→∞
+hn(p),
+has a unique minimum at p =p0.
+We have the following results on the asymptotic localizabil ity for RSS-based local-
+ization.
+Theorem 1. Under Assumptions 2-3, the signal source is asymptotically localizable.
+4 Maximum likelihood estimator and two-step estimator
+This section ﬁrst derives the ML estimator for the RSS-based localization model de-
+ﬁned in (3) and rigorously proves its consistency and asympt otic eﬃciency. Subsequently,
+we propose a two-step estimator to asymptotically aproxima te the global maximum of
+the non-convex optimization problem associated with the ML estimator.
+6
+
+--- PAGE 7 ---
+4.1 The maximum likelihood estimator
+Based on Assumption 1(ii), the log-likelihood function of t he model (3) is given by
+ℓn(p)
+△
+= −n ln
+( √
+2πσ
+10α
+)
+− 50α2
+σ2
+n∑
+i=1
+(yi − log10(‖pi −p‖))2,
+where ln( ·) denotes the natural logarithm of a positive number. The ass ociated ML
+estimation problem is
+ML : min
+p∈Rm
+1
+n
+n∑
+i=1
+(yi − log10(‖pi −p‖))2, (5)
+which is equivalent to maximize ℓn(p). The ML estimator, denoted by ˆpML
+n , is the point
+that maximizes ℓn(p).
+Let ∇fi(p) be the gradient vector of fi(p) with respect to p, i.e.,
+∇fi(p)
+△
+= ∂fi(p)
+∂p = (p −pi)
+‖pi −p‖2 ln(10).
+For proving the asymptotic eﬃciency of the ML estimator (5), we ﬁrst derive its asymp-
+totic variance, which is given in the following lemma.
+Lemma 1. Under that Assumptions 2-3, we have
+(i) The average 1
+n
+∑ n
+i=1 ∇fi(p)∇fi(p)T converges uniformly for p ∈ P 0 as n → ∞.
+(ii) Moreover, the limit matrix M 0 △
+= limn→∞ 1
+n
+∑ n
+i=1 ∇fi(p0)∇fi(p0)T is nonsingular.
+Now, we present the asymptotic eﬃciency of the ML estimator. The proof is straight-
+forward by checking the conditions in [41, Theorem 3], and we omit the proof.
+Proposition 1. Under Assumptions 1-3, we have ˆpML
+n → p0 almost surely as n → ∞
+with the asymptotic normality
+√n(ˆpML
+n −p0) → N
+(
+0, σ2
+100α2
+(
+M 0) −1
+)
+as n → ∞. (6)
+The limit matrix M 0 is tightly related to the Fisher information matrix F of model
+(3). To see this, ﬁrstly we have
+∂ℓn(p0)
+∂p0 = 100α2
+σ2
+n∑
+i=1
+ωi
+p0 −pi
+‖pi −p0‖2 ln(10).
+Then we obtain the Fisher information matrix
+F =E
+[
+∂ℓn(p0)
+∂p0
+( ∂ℓn(p0)
+∂p0
+) T]
+= 100α2
+σ2
+n∑
+i=1
+1
+‖pi −p0‖4 ln2(10) (p0 −pi)(p0 −pi)T.
+7
+
+--- PAGE 8 ---
+This means lim n→∞nF −1 = σ 2
+100α 2
+(
+M 0) −1, which implies that the ML estimator ˆpML
+n
+is asymptotically eﬃcient. Notice that the CRLB is given by t he trace of the inverse of
+the Fisher information matrix, i.e., CRLB = tr( F −1). From (6), we have ˆpML
+n converges
+to the true value p0 with the asymptotic covariance of σ 2
+100α 2
+(
+M 0) −1/n.
+4.2 The two-step estimator
+The ML estimator owns consistency and asymptotic eﬃciency, but it is diﬃcult to
+obtain the global solution to the ML problem (5) due to its non -convexity. In this subsec-
+tion, we introduce a two-step estimation scheme, which can r ealize the same asymptotic
+property that the ML estimator possesses.
+Firstly, we prove that the objective function of the ML probl em converges to a
+function that is convex in a small neighborhood around p0, which forms the feasibility
+of the two-step scheme.
+Proposition 2. Under Assumptions 1-3, ℓn(p)/n converges uniformly to
+ℓ(p)
+△
+= − ln
+( √
+2πσ
+10α
+)
+− 50α2
+σ2 h(p) − 1
+2
+on P 0 as n → ∞. In addition, ∇2(−ℓ(p0)) = 100α2M 0/σ2.
+Proposition 2 indicates that −ℓn(p)/n is a convex function in a small neighborhood
+around the global minimum p0 whenn is large. Therefore, local iterative methods—such
+as GN iterations—can be used to ﬁnd the global minimum of the n on-convex problem,
+provided that the initial value lies within this region of at traction. Notably, a consistent
+estimator can approach the true value arbitrarily closely a s n increases. Based on this
+property, the two-step estimator is formally deﬁned as foll ows [32, 42]:
+Step 1. Derive a consistent estimator ˆpn for the source’s coordinates p0.
+Step 2. Run the GN iteration algorithm with this consistent estimat or ˆpn as its
+initial value.
+In Step 2, the GN iteration algorithm for the ML problem (5) ha s the following form:
+ˆpn(k + 1) = ˆpn(k) +
+(
+J(k)TJ(k)
+) −1
+J(k)T (y −f (k)), (7)
+where
+J(k) =
+[
+∇f1(ˆpn(k))T, · · ·, ∇fn(ˆpn(k))T] T
+,
+f (k) = [f1(ˆpn(k)), · · ·, fn(ˆpn(k))]T,
+y = [y1, · · ·, yn]T, ˆpn(0) = ˆpn.
+The two-step scheme described above has the appealing prope rty that a single step of the
+GN iteration is suﬃcient to theoretically ensure that the re sulting two-step estimator
+inherits the same asymptotic properties as the ML estimator [31, 32]. This result is
+summarized in the following lemma.
+8
+
+--- PAGE 9 ---
+Lemma 2. [32, Theorem 2] [31, Chapter 6, Theorem 4.3] Suppose that ˆpn is a √n-
+consistent estimator of p0, i.e., ˆpn −p0 =Op(1/√n). Denote the one-step GN iteration
+of ˆpn by ˆpGN
+n
+△
+=ˆpn(1). Then under Assumptions 1-3, we have ˆpGN
+n −ˆpML
+n = op(1/√n).
+This indicates that ˆpGN
+n has the same asymptotic property that ˆpML
+n possesses.
+Lemma 2 shows that the estimator ˆpGN
+n is both consistent and asymptotically eﬃ-
+cient. Thus, the success of the two-step estimation scheme h inges on obtaining a √n-
+consistent estimator in the ﬁrst step. In the next section, w e derive such an estimator.
+5 Deriving √n-consistent estimator for RSS-based local-
+ization
+In this section, we focus on deriving √n-consistent estimators for RSS-based local-
+ization, which is achieved by model transformation and leas t squares estimators.
+5.1 Model transformation
+By multiplying both sides of the model in equation (3) by 2 and then applying the
+base-10 exponential function, we obtain an equivalent form of the model in equation (3)
+102yi =d2
+i 102ω i, i = 1,...,n. (8)
+Note that {ωi}n
+i=1 are i.i.d. Gaussian random variables. Therefore, {102ω i }n
+i=1 are i.i.d.
+lognormal random variables [43], and their mean and varianc e are provided in the fol-
+lowing lemma.
+Lemma 3. Under Assumption 1, the sequence {102ω i }n
+i=1 has mean b
+△
+= E(102ω i ) =
+e(ln 10)2σ 2/ (50α 2)> 1 and variance V(102ω i) = b2(b2 − 1)< ∞.
+By Lemma 3, we have {ηi
+△
+= 10 2ω i −b, i = 1,...,n } is an i.i.d. random variable
+sequence with mean zero and variance b2(b2 − 1). Note that d2
+i = ‖p0‖2 − 2pT
+i p0 +
+‖pi‖2, i = 1,...,n . We reach the desired model from (8)
+102yi =d2
+ib +d2
+i (102ω i −b)
+= (‖p0‖2 − 2pT
+i p0 + ‖pi‖2)b +d2
+iηi. (9)
+5.2 Least squares estimator with known noise variance
+When the noise variance σ2 is known, we deﬁne θ0 △
+= [(p0)T, ‖p0‖2]T and obtain
+from (9)
+102yi −b‖pi‖2 =b[−2pT
+i , 1]θ0 +d2
+iηi, i = 1,...,n. (10)
+We write (10) as the compact form
+Y =Xθ 0 +V, (11)
+9
+
+--- PAGE 10 ---
+where
+Y =
+
+
+102y1 −b‖p1‖2
+...
+102yn −b‖pn‖2
+
+, X =b
+
+
+−2pT
+1 1
+... ...
+−2pT
+n 1
+
+, V =
+
+
+d2
+1η1
+...
+d2
+nηn
+
+.
+In this case, the constant b is determined according to Lemma 3. Given that {d2
+iηi}n
+i=1
+is an independent random variable sequence with zero mean an d ﬁnite variance, the LS
+estimator of the model in (11) is consistent and √n-consistent, provided that the Gram
+matrix XTX/n is nonsingular. This is established in the following propos ition.
+Proposition 3. Under Assumptions 1-3 , the Gram matrix XTX/n is nonsingular for
+any ﬁnite n. Moreover, the limit limn→∞XTX/n exists and is nonsingular.
+Based on Proposition 3, we deﬁne the LS estimator for the mode l (11) as follows:
+ˆθn = (XTX)−1XTY. (12)
+Thus, the true source is estimated by the ﬁrst m elements of ˆθn, deﬁned by
+ˆpn = [ˆθn]1:m. (13)
+Remark 3. We disregard the constraint ‖[θ0]1:m‖2 = [θ0]m+1 in the recovery of the
+source to avoid solving a non-convex problem, which is typic ally computationally de-
+manding. This is because our goal in this step is to derive a √n-consistent estimator,
+and the proposed estimator ˆpn is suﬃcient for this purpose.
+We demonstrate that the proposed estimator (13) for the sour ce is √n-consistent, as
+stated in the following theorem.
+Theorem 2. Under Assumptions 1-3 , it holds that
+ˆpn −p0 =Op(1/√n). (14)
+5.3 Least squares estimator with unknown noise variance
+When the noise variance σ2 is unknown, both b and X in the model (11) are not
+available. In this case, we resort to deﬁne β0 △
+=b[(p0)T, ‖p0‖2, 1]T with the constant b
+being positive by Lemma 3 and formulate the model (9) as
+102yi = [−2pT
+i , 1, ‖pi‖2]β0 +d2
+iηi, i = 1,...,n. (15)
+Then we obtain the linear regression model
+Γ = Φ β0 +V, (16)
+10
+
+--- PAGE 11 ---
+where
+Γ =
+
+
+102y1
+...
+102yn
+
+, Φ =
+
+
+−2pT
+1 1 ‖p1‖2
+... ... ...
+−2pT
+n 1 ‖pn‖2
+
+, V =
+
+
+d2
+1η1
+...
+d2
+nηn
+
+.
+The model (16) introduces an additional covariate, ‖pi‖2, compared to the model (11).
+To recover the sources from the LS estimator of the model (16) , a stronger assumption
+on the sensor deployment is required, as stated in the follow ing assumption.
+Assumption 4. For any positive integer n, the sensors p1,...,p n do not lie on a circle
+when m = 2, nor on a sphere when m = 3. Moreover, there does not exist any subset P ′
+of P with µ(P ′) = 1 such that P ′ lies entirely on a circle for m = 2, or on a sphere for
+m = 3.
+Remark 4. In model (9), when the noise variance is unknown, the parameter b must be
+estimated alongside the regression coeﬃcients. Notably, b is multiplied by the quadratic
+terms ‖pi‖2, i = 1,...,n in the model. To accommodate this, the quadratic terms ‖pi‖2
+must be explicitly included as additional covariate in the r egression matrix. As a result,
+beyond Assumption 3, an additional non-cohypersphericity condition given in Assump-
+tion 4 is required to ensure the invertibility of the Gram mat rix due to the presence of
+these quadratic terms.
+As before, we prove that the Gram matrix Φ T Φ/n is nonsingular, as given in the
+following proposition.
+Proposition 4. Under Assumptions 2-4 , the Gram matrix ΦT Φ/n is nonsingular for
+any ﬁnite n. Further, the limit limn→∞ ΦT Φ/n exists and is nonsingular.
+The LS estimator for the model (16) is given by
+ˆβn = (Φ ⊤Φ) −1Φ ⊤Γ, (17)
+and the source is estimated by dividing the ﬁrst m entries of ˆβn by the (m + 2)-th entry,
+i.e.,
+ˆpn = [ˆβn]1:m
+/
+[ˆβn]m+2. (18)
+Analogous to the case with known noise variance, we discard t he constraint on the
+parametersβ and directly use the LS estimator ˆβn to obain the √n-consistent estimator
+(18), which is proved in the following theorem.
+Theorem 3. Under Assumptions 1-4 , it holds that
+ˆpn −p0 =Op(1/√n). (19)
+11
+
+--- PAGE 12 ---
+Algorithm 1 The algorithm for obtaining consistent and asymptotically eﬃcient esti-
+mator using RSS measurements
+Input: Sensor locations {pi}n
+i=1, RSS measurements {10 log10(Pi)}n
+i=1, constantsP0,α,
+and noise variance σ2 (if available).
+1: Calculate the equivalent measurements yi = (log 10(Pi) − log10(P0))/(−α) for i =
+1,...,n ;
+2: if σ2 is available then
+3: Calculate b according to Lemma 3;
+4: Calculate the LS estimate ˆθn according to (12);
+5: Extract the estimate ˆpn according to (13)
+6: else
+7: Calculate the LS estimate ˆβn according to (17);
+8: Extract the estimate ˆpn according to (18) with denominator replaced by
+max{1, [ˆβn]m+2};
+9: end if
+10: Run a one-step GN iteration (7) for ˆpn to obtain ˆpGN
+n ;
+Output: The source location estimate ˆpGN
+n .
+6 Algorithm for RSS-based localization
+In this section, we summarize the algorithm for source local ization using the proposed
+two-step estimator based on RSS measurements in Algorithm 1 .
+In Algorithm 1, to ensure numerical stability when handling small sample sizes, we
+replace the denominator [ˆβn]m+2 in (18) with max {1, [ˆβn]m+2}, as suggested by Lemma 3
+whereb> 1. This adjustment does not impact the asymptotic propertie s since [ˆβn]m+2 =
+b +Op(1/√n) is larger than 1 with probability converging to 1.
+For Algorithm 1, where X ∈ Rn×(m+1), Φ ∈ Rn×(m+2) are the design matrices
+and Y ∈ Rn×1, Γ ∈ Rn×1 are the response vectors, each of the key steps (Lines 4,
+7, and 10) has a computational complexity of O(n). Since these steps dominate the
+algorithm’s runtime and scale linearly with the number of me asurements n, the overall
+computational complexity of Algorithm 1 is O(n). This implies that the algorithm’s
+execution time grows linearly with the data size.
+7 Simulations
+In this section, we perform Monte Carlo simulations to valid ate our theoretical re-
+sults. Simulations are carried out separately for both 2-D a nd 3-D scenarios. In each
+scenario, we conduct N Monte Carlo trials with diﬀerent realizations of measuremen t
+noise. For each estimator, the estimate obtained in the j-th trial is denoted by ˆpn,j .
+We evaluate the bias and root mean squared error (RMSE) of eac h estimator using
+12
+
+--- PAGE 13 ---
+the following deﬁnitions [9, 44]:
+Bias(ˆpn) =
+m∑
+i=1
+⏐⏐[
+∆(ˆpn)
+]
+i
+⏐⏐, ∆(ˆpn) = 1
+N
+N∑
+j=1
+ˆpn,j −p0,
+RMSE(ˆpn) =
+/radicaltp/radicalvertex/radicalvertex√ 1
+N
+N∑
+j=1
+‖ˆpn,j −p0‖2,
+where p0 denotes the true source location, and m is the dimension of the source coordi-
+nates, with m = 2 for the 2-D case and m = 3 for the 3-D case.
+We use the root Cram´ er-Rao lower bound (RCRLB) as a performa nce benchmark,
+evaluating whether the RMSE of each estimator approaches th e RCRLB.
+We compare our proposed estimators for RSS-based localizat ion, labeled as LS for
+the ﬁrst step and LS+GN for the second step, with the followin g methods:
+(i) Eigen: An estimator that reformulates the problem of ﬁnd ing the global minimum
+of an approximated ML objective function as an eigenvalue pr oblem [29].
+(ii) Improved-LLS: An estimator that ﬁrst forms a linear lea st squares solution, which
+is then reﬁned using a linear system derived from the ﬁrst-or der Taylor expansion
+of the norm equation [13].
+(iii) Iteration: An estimator that iteratively solves a sys tem of range equations, where
+the real ranges between sensors and the source are approxima ted using a Bayesian
+method [26].
+(iv) WLS-avg: An estimator that constructs a linear system b y diﬀerencing the range
+equations with their average. The LS solution of this system is then used to
+approximate the covariance for a WLS solution as a reﬁnement [28].
+(v) LSRE-SDP: An estimator that optimizes the LSRE objectiv e function with range
+constraints using SDP [19].
+(vi) ML-SDP: An estimator that optimizes an approximated ML objective function
+with a norm constraint using SDP, where the solver SeDuMi is r ecommended [27].
+Additionally, we evaluate the unknown-noise-variance cou nterparts of the proposed
+LS and LS+GN estimators, denoted as LS(unknown σ) and LS(unknown σ)+GN, re-
+spectively.
+All algorithms are implemented in MATLAB and executed on an A MD EPYC 7543
+32-Core Processor.
+13
+
+--- PAGE 14 ---
+101 102
+10-1
+100
+101
+Figure 1: Biases of all the estimators with varying numbers o f measurements for 2-D
+RSS-based localization.
+7.1 2-D scenario: ﬁxed sensors
+We set 10 ﬁxed sensors with the coordinates:
+p1 = [0, 20]T, p2 = [0, 50]T, p3 = [50, 50]T, p4 = [50, 0]T,
+p5 = [50, −50]T, p6 = [0, −50]T, p7 = [0, −20]T,
+p8 = [−50, −50]T, p9 = [−50, 0]T, p10 = [−50, 50]T.
+The coordinates of source location are p0 = [70, 30]T .
+Hence, Assumption 2 holds. Each sensor measures T rounds of i.i.d. observations in
+total. As T increases, the number of RSS measurements becomes large eno ugh to reveal
+the asymptotic behavior of the estimators. Note that this se tup is equivalent to placing
+T sensors at each of the 10 speciﬁed placement sites, resultin g in a total of 10 T sensors
+making n = 10T i.i.d. observations. It is straightforward to observe that as T grows,
+the sample distribution of these 10 T sensors converges to a distribution µ such that
+µ(p) = 1/10 for p at any of the 10 placement sites, and µ(p) = 0 otherwise. Therefore,
+Assumptions 3 and 4 hold.
+We ﬁrst present the biases and RMSEs for varying numbers of me asurements (i.e.,
+varying T ) for each estimator. The standard deviation of the measurem ent noise is
+set to σ = 2 dB. We evaluate T values of 3, 10, 30, 100, 200, and 400, conducting 1000
+Monte Carlo runs for each T . The biases for varying T are shown in Fig. 1, where it
+can be observed that the biases of the LS and LS+GN estimators are relatively small
+and converge to zero, conﬁrming that both estimators are asy mptotically unbiased. The
+WLS-avg estimator exhibits similar behavior to our propose d estimators mainly because
+its unconstrainted LS in the ﬁrst step is unbiased, while the biases of the LSRE-SDP
+estimator also decrease but remain relatively larger. Othe r estimators exhibit signiﬁcant
+biases that do not diminish with increasing sample sizes, in dicating that they are biased.
+The RMSEs of these estimators for varying T are shown in Fig. 2a. When the sample
+size is small, the LS+GN, Iteration, WLS-avg, and LSRE-SDP e stimators exhibit similar
+14
+
+--- PAGE 15 ---
+101 102
+100
+101
+a Varying numbers of measurements.
+10-1 100
+10-1
+100
+101
+b Varying noise intensities.
+Figure 2: RMSEs for RSS-based localization of 2-D ﬁxed senso rs.
+RMSEs. As the sample size increases, the RMSE of the LS+GN est imator quickly
+converges to the RCRLB, conﬁrming its asymptotic eﬃciency. The log-log plot in Fig.
+2a clearly demonstrates the convergence rate Op(1/√n) of both the RCRLB and the
+LS+GN estimator. While the RMSEs of the LS, Iteration, WLS-a vg, and LSRE-SDP
+estimators also decrease, they remain higher than those of t he LS+GN estimator. The
+remaining three estimators exhibit larger and non-decreas ing RMSEs, primarily due to
+their biases.
+Next, we investigate the RMSEs of each estimator for varying noise intensities in the
+case of a large sample size. We set σ to 0.1, 0.3, 0.5, 1, 2, and 4 dB, respectively. For each
+σ, we set T = 200 and conduct 1000 Monte Carlo runs. The RMSEs of the estim ators
+for varying noise intensities are presented in Fig. 2b, wher e it can be observed that
+all estimators exhibit small RMSEs for low noise intensitie s. As the noise intensities
+increase, only the RMSEs of the LS+GN estimator approach the RCRLB, except for
+the case of extremely high noise intensity.
+We further compare the computational time of these estimato rs as the number of
+measurements increases. Each algorithm is run 1000 times to obtain the average time
+cost, with the results summarized in Table 1. For large sampl e sizes, our proposed algo-
+rithm achieves the fastest execution time. For smaller samp le sizes, Improved-LLS has
+the lowest computational cost, though the diﬀerence between LS+GN and Improved-LLS
+is negligible. Both LS+GN and Improved-LLS involve solving a few small linear systems
+(e.g., 2 × 2 or 3 × 3 matrix inversions), resulting in O(n) complexity. The Iteration
+method also scales as O(n) but incurs higher overhead due to its iterative procedure. In
+contrast, WLS-avg requires inverting an n ×n approximated covariance matrix, leading
+to O(n3) complexity. The Eigen method involves n2-element summations, matrix di-
+agonalization, and eigenvalue decomposition, making it si gniﬁcantly slower for large n.
+Finally, both LSRE-SDP and ML-SDP rely on the CVX toolbox to s olve SDP problems,
+which is computationally expensive.
+Finally, we compare the LS and LS+GN estimators with their un known-noise-variance
+15
+
+--- PAGE 16 ---
+Table 1: The average time spent by diﬀerent RSS-based localiz ation algorithms among
+1000 experiments. (Unit: seconds)
+n = 30 n = 100 n = 300 n = 1000 n = 2000 n = 4000
+LS+GN 0.00023 0.00027 0.00099 0.00241 0.00443 0.00952
+Eigen 0.00097 0.00878 0.07715 0.85296 3.44422 14.38152
+Improved-LLS 0.00012 0.00015 0.00094 0.00510 0.02382 0.02381
+Iteration 0.00155 0.00348 0.01772 0.04462 0.07316 0.16394
+WLS-avg 0.00018 0.00036 0.00331 0.02263 0.08767 0.60154
+LSRE-SDP 0.37977 0.67624 1.56392 4.90455 10.37219 23.8879 1
+ML-SDP 0.26775 0.31723 0.48078 1.01222 1.88521 3.86127
+101 102
+100
+101
+a Varying numbers of measurements.
+10-1 100
+10-1
+100
+101
+b Varying noise intensities.
+Figure 3: RMSE comparison of the LS and LS+GN estimators with their unknown-
+noise-variance counterparts for RSS-based localization o f 2-D ﬁxed sensors.
+counterparts, the LS(unknown σ) and LS(unknown σ)+GN estimators. The RMSEs for
+varying numbers of measurements are shown in Fig. 3a, while t hose for varying noise
+intensities are displayed in Fig. 3b. Although the unknown- noise-variance version of
+the LS estimator exhibits slightly higher RMSEs than the sta ndard LS estimator, both
+the LS+GN estimator and its unknown-noise-variance varian t asymptotically achieve
+the RCRLB with negligible diﬀerences—except under extremel y high noise intensity.
+These results demonstrate the reliability of the proposed e stimators even when the noise
+variance is unknown.
+16
+
+--- PAGE 17 ---
+102 103
+10-2
+100
+a Biases for varying numbers of measurements.
+102 103
+100
+101
+b RMSEs for varying numbers of measure-
+ments.
+Figure 4: Biases and RMSEs for RSS-based localization of 2-D random deployed sensors.
+7.2 2-D scenario: random sensors
+In this subsubsection, we consider random sensor deploymen t. The source’s coordi-
+nates are p0 = [120, 20]T . The number of sensors is set to n = 100, 300, 1000, 2000, 3000,
+and 4000, respectively. For each n, we randomly generate n sensors {pi = [xi,yi]T, i=
+1,...,n }, where {xi,yi, i= 1,...,n } are independently sampled from a uniform distri-
+bution on [0 , 100]. This means the sensors are uniformly distributed with in a square
+region with side length 100. It is straightforward to verify that Assumptions 2 through
+4 hold. Note that the probability of having n ≥ 100 sensors being collinear or concyclic
+is negligible. The noise is generated under Assumption 1 wit hσ = 2 dB, and each sensor
+makes one observation.
+We examine the biases and RMSEs for varying sample sizes of ea ch estimator. For
+each n, 1000 Monte Carlo experiments are conducted. The biases and RMSEs of each
+estimator are presented in Fig. 4a and Fig. 4b, respectively . Similar to the 2-D ﬁxed
+sensor scenario, the asymptotic unbiasedness and consiste ncy of the LS and LS+GN
+estimators, as well as the asymptotic eﬃciency of the LS+GN e stimator, are conﬁrmed.
+Speciﬁcally, the LS, LS+GN, and WLS-avg estimators exhibit small biases that converge
+to zero. The Improved-LLS, Eigen, and Iteration estimators display signiﬁcant and
+constant biases. However, the biases of the LSRE-SDP estima tor increase as the sensors
+become more densely packed in the square region. As a result, the RMSEs of the LSRE-
+SDP estimator are close to the RCRLB for small sample sizes bu t become extremely
+high as the sensor density increases. In contrast, the RMSEs of the LS, LS+GN, and
+WLS-avg estimators converge with a rate of Op(1/√n), with the RMSEs of the LS+GN
+estimator achieving the RCRLB.
+17
+
+--- PAGE 18 ---
+101 102
+10-1
+100
+101
+Figure 5: Biases of the estimators with varying numbers of me asurements for RSS-based
+localization of 3-D ﬁxed sensors.
+7.3 3-D scenario: ﬁxed sensors
+The settings for the 3-D scenario with ﬁxed sensors are simil ar to those of the 2-D
+case, with the coordinates of the 10 ﬁxed sensors given by:
+p1 = [0, 20, 50]T, p2 = [0, 50, 0]T, p3 = [50, 50, −50]T,
+p4 = [50, 0, 0]T, p5 = [50, −50, 50]T, p6 = [0, −50, 0]T,
+p7 = [0, −20, −50]T, p8 = [−50, −50, 0]T,
+p9 = [−50, 0, 50]T, p10 = [−50, 50, −50]T,
+The coordinates of the source location are p0 = [70, 30, 10]T .
+In the Monte Carlo experiments, the settings for T and σ are consistent with those
+used in the 2-D case. The biases of each estimator for varying numbers of measurements
+are presented in Fig. 5, while the RMSEs for varying numbers o f measurements and
+varying noise intensities are shown in Fig. 6a and Fig. 6b, re spectively. To compare
+the LS and LS+GN estimators with their unknown-noise-varia nce counterparts, Fig. 7
+illustrates the RMSEs of these estimators. Similar results are observed in these ﬁgures,
+and comparable conclusions can be drawn to those discussed i n Subsection 7.1.
+8 Conclusion
+In this paper, we have established the asymptotic localizab ility of the RSS-based
+localization problem with respect to sensor deployment. We have also proposed a con-
+sistent and asymptotically eﬃcient two-step estimator for source localization using RSS
+measurements, under speciﬁc conditions related to measure ment noise and sensor geom-
+etry. In the ﬁrst step, we derive √n-consistent estimators for the true source coordinates
+using the LS estimators, considering both known and unknown noise variance cases. In
+18
+
+--- PAGE 19 ---
+101 102100
+101
+a Varying numbers of measurements.
+10-1 100
+10-1
+100
+101
+b Varying noise intensities.
+Figure 6: RMSEs for RSS-based localization of 3-D ﬁxed senso rs.
+101 102100
+101
+a Varying numbers of measurements.
+10-1 100
+10-1
+100
+101
+b Varying noise intensities.
+Figure 7: RMSE comparison of the LS and LS+GN estimators with their unknown-
+noise-variance counterparts for RSS-based localization o f 3-D ﬁxed sensors.
+the second step, we reﬁne the √n-consistent estimator from the ﬁrst step by the GN
+iterative algorithm. Theoretically, the two-step estimat or achieves asymptotic eﬃciency
+with just one-step GN iteration under appropriate conditio ns. Additionally, considering
+the computational complexity of the LS estimators and the on e-step GN iteration, the
+total computational cost of the two-step estimator is O(n), making it computationally
+cheap for practical applications. Monte Carlo simulations demonstrate that our two-
+step estimator achieves both statistical eﬃciency and low c omputational complexity,
+outperforming existing methods for RSS-based localizatio n.
+19
+
+--- PAGE 20 ---
+Appendix A: Proofs of results
+This section contains the proofs of the results in the main bo dy of the paper.
+A.1 Proof of Theorem 1
+Under Assumptions 2 and 3 (i), we have P × P 0 is compact and (log 10(‖˜p −p‖) −
+log10(‖˜p −p0‖))2 is a continuous and bounded function of (˜ p,p ) ∈ P × P 0. Then by
+Lemma B2, we have lim n→∞hn(p) = Eµ
+[
+(log10(‖˜p −p‖) − log10(‖˜p −p0‖))2]
+, where
+Eµ is taken over ˜p ∈ Rm with respect to the distribution µ. Suppose that there exists
+some p ⁄= p0 such that Eµ
+[
+(log10(‖˜p −p‖) − log10(‖˜p −p0‖))2]
+= 0. For every such p,
+deﬁne Pp
+△
+= {˜p ∈ P| log10(‖˜p −p‖) = log 10(‖˜p −p0‖)}. Then µ(Pp) = 1. However,
+log10(‖˜p −p‖) = log 10(‖˜p −p0‖) is equivalent to ‖˜p −p‖ = ‖˜p −p0‖, which means
+(p0 −p)T(
+˜p − 1
+2 (p0 +p)
+)
+= 0. Since p ⁄= p0, it follows that every ˜ p ∈ Pp lies on the
+hyperplane which is perpendicular to the vector p0 −p and passes through the midpoint
+(p0 +p)/2. This contradicts Assumption 3.
+This completes the proof.
+A.2 Proof of Lemma 1
+It is straightforward that
+1
+n
+n∑
+i=1
+(∇fi(p))∇fi(p)T = 1
+n
+n∑
+i=1
+(p −pi)(p −pi)T
+‖pi −p‖4 ln2(10).
+Under Assumptions 2-3, we have 1
+‖ ˜p−p‖4 ln2(10) (p− ˜p)(p− ˜p)T is a continuous and bounded
+matrix function of (˜p,p ) ∈ P×P 0. Then by Lemma B2, we obtain that 1
+n
+∑ n
+i=1
+(
+∇fi(p)
+)
+∇fi(p)T
+converges uniformly on P 0 as n → ∞. This proves point (i).
+Moreover, by the deﬁnition of M 0, we have
+M 0 = Eµ
+[ 1
+‖˜p −p0‖4 ln2(10) (p0 − ˜p)(p0 − ˜p)T
+]
+,
+where Eµ is taken over ˜p with respect to µ. Let ψ be a vector such that
+ψTM 0ψ =Eµ
+[ 1
+‖˜p −p0‖4 ln2(10)ψT (p0 − ˜p)(p0 − ˜p)Tψ
+]
+=Eµ
+[ 1
+‖˜p −p0‖4 ln2(10)
+(
+(p0 − ˜p)Tψ
+) 2
+]
+= 0.
+For every suchψ, deﬁne Pψ
+△
+= {˜p ∈ P| (p0 − ˜p)Tψ = 0}. Then µ(Pψ ) = 1 and derives that
+ψ = 0. Otherwise, ψ ⁄= 0 implies that every ˜p ∈ Pψ lies on a hyperplane perpendicular
+to ψ, which contradicts Assumption 3. This proves point (ii).
+This completes the proof.
+20
+
+--- PAGE 21 ---
+A.3 Proof of Proposition 2
+By the deﬁnition of ℓn(p), we have
+ℓn(p)/n
+= − ln
+( √
+2πσ
+10α
+)
+− 50α2
+σ2
+1
+n
+n∑
+i=1
+(fi(p0) −fi(p) +ωi)2
+= − ln
+( √
+2πσ
+10α
+)
+− 50α2
+σ2
+1
+n
+n∑
+i=1
+(
+2ωi(fi(p0) −fi(p)) +ω2
+i
+)
+− 50α2
+σ2 hn(p).
+Since P and P 0 are bounded under Assumption 2, by Lemma B3, it holds that 1
+n
+∑ n
+i=1(fi(p0)−
+fi(p))ωi − →0 almost surely uniformly on P 0. And it follows from Lemma B3 that
+limn→∞ 1
+n
+∑ n
+i=1ω2
+i =σ2/(100α2) almost surely. Therefore, by Lemma 1, we have
+1
+nℓn(p) − → −ln(
+√
+2πσ/(10α)) − 50α2
+σ2a
+h(p) − 1
+2 =ℓ(p)
+almost surely as n → ∞ uniformly for p ∈ P 0.
+Next, we show that ∇2(−ℓ(p0)) = 100α2M 0/σ2. Note that ∇(−ℓn(ˆpML
+n )) = 0. The
+Taylor expansion of −ℓn(p)/n in a small neighborhood of ˆpML
+n is
+−ℓn(p)/n = −ℓn(ˆpML
+n )/n
++ 1
+2 (p −ˆpML
+n )T(
+∇2(−ℓn(ˆpML
+n )/n)
+)
+(p −ˆpML
+n )
++op(‖p −ˆpML
+n ‖2),
+where
+∇2(−ℓn(p)/n)
+= 100α2
+σ2n
+n∑
+i=1
+[ (
+∇fi(p)
+) T ∇fi(p) − ∇2fi(p)(yi −fi(p))
+]
+.
+Note that ∇2(−ℓn(p0)/n) → 100α2M 0/σ2 almost surely. Morevoer, we can prove that
+∇2(−ℓn(p)/n) converges uniformly on P 0 using Lemma B2 as for proving Assump-
+tions 2-3 and Lemma 1. Then, as a direct collary of the uniform convergence, we have
+∇2(−ℓn(p0)/n) → ∇ 2(−ℓ(p0)) as n → ∞, which implies ∇2(−ℓ(p0)) = 100α2M 0/σ2.
+This completes the proof.
+A.4 Proof of Lemma 3
+It is straightforward that 2 ωi = log 10(102ω i ) = ln(10 2ω i )/ ln 10, i = 1,...,n . Since
+{ωi}n
+i=1 are i.i.d. Gaussian random variables, by Lemma B1 , one deriv es that {102ω i }n
+i=1
+21
+
+--- PAGE 22 ---
+are i.i.d. lognormal random variables. Note that E[2(ln 10)ωi] = 0 and V[2(ln 10)ωi] =
+(ln 10)2σ2/(25α2), i = 1,...,n . By Lemma B1, we have
+b = E(102ω i ) = e(ln 10)2σ 2/ (50α 2), V(102ω i ) = b2(b2 − 1).
+This completes the proof.
+A.5 Proof of Proposition 3
+Let ψ = [ψT
+1:m, ψm+1]T be a vector such that ψTXTXψ/n = 0. Then it holds that
+−2pT
+i ψ1:m+ψm+1 = 0 for all i = 1,...,n . This derives that ψ = 0. Otherwise, ψ ⁄= 0 leads
+to a contradiction that all the sensors {pi, i = 1,...,n } lie on an identical hyperplane
+perpendicular to ψ1:m, i.e., ( pi −p1)Tψ1:m = 0 for all i = 1,...,n . This contradicts
+Assumption 3. Thus, XTX/n is nonsingular.
+Moreover, it follows that
+1
+nXTX = b2
+n
+n∑
+i=1
+
+4pipT
+i −2pi
+−2pT
+i 1
+
+.
+It is obvious that the matrix
+
+ 4˜p˜pT −2˜p
+−2˜pT 1
+
+ is a continuous and bounded matrix function
+with respect to ˜p ∈ P . Then by Lemma B2, it holds that lim n→∞XTX/n exists and
+lim
+n→∞
+XTX/n = Eµ
+
+ 4˜p˜pT −2˜p
+−2˜pT 1
+
+,
+where Eµ is taken over ˜p ∈ P with respect to µ.
+Lastly, we prove the non-singularity of lim n→∞XTX/n. Let ψ′ = [ψ′T
+1:m, ψ′
+m+1]T be
+a vector such that ( ψ′)T
+(
+limn→∞ 1
+n ΦT Φ
+)
+ψ′ = 0. Then it holds that
+b2Eµ
+[
+4(˜pTψ′
+1:m)2 − 4ψ′
+m+1 ˜pTψ′
+1:m + (ψ′
+m+1)2]
+= 0.
+Deﬁne Pψ ′
+△
+=
+{
+˜p ∈ P| 2˜pTψ′
+1:m −ψ′
+m+1 = 0
+}
+for every such ψ′. Under Assumption 1,
+by Lemma 3, we have b > 0. Then it holds that µ(Pψ ′ ) = 1 and further ψ′ = 0.
+Otherwise, when ψ′ ⁄= 0, the equation 2˜pTψ′
+1:m −ψm+1 = 0 means all the ˜p ∈ Pψ ′ lie on
+an identical hyperplane. This contradicts Assumption 3 and proves the non-singularity
+of limn→∞XTX/n.
+This completes the proof
+22
+
+--- PAGE 23 ---
+A.6 Proof of Theorem 2
+We ﬁrst show that ˆθn is a √n-consistent estimator of θ0. It is straightforward that
+ˆθn = (XTX)−1XT (XTθ0 +V ) = θ0 + 1
+n
+( 1
+nXTX
+) −1
+XTV.
+Note that 1
+nXTV = b
+n
+
+−2∑ n
+i=1pid2
+iηi
+∑ n
+i=1d2
+iηi
+
+. Under Assumption 2, all the sensors pi and
+distances d2
+i are uniformly bounded for all i = 1,...,n . And by Lemma 3, it holds
+that {E(η2
+i )}n
+i=1 are uniformly upper bounded. Then we have, for example, V(d2
+iηi) ≤
+maxi=1,...,n {d2
+i }V(ηi). Then by Lemma B3, we have
+1
+n
+n∑
+i=1
+pid2
+iηi =Op(1/√n), 1
+n
+n∑
+i=1
+d2
+iηi =Op(1/√n).
+This derives that 1
+nXTV =Op(1/√n). and further ˆθn −θ0 =Op(1/√n) by Proposition
+3. We reach ˆpn −p0 =Op(1/√n).
+This completes the proof.
+A.7 Proof of Proposition 4
+With a little of abuse of notation, let ψ = [ψT
+1:m, ψm+1, ψm+2]T be a vector such
+that 1
+nψT ΦT Φψ = 0. Then it holds that
+−2pT
+i ψ1:m +ψm+1 + ‖pi‖2ψm+2 = 0, i = 1,...,n.
+This derives that ψm+2 = 0. Otherwise, i.e., ψm+2 ⁄= 0, it holds that
+‖‖‖‖pi − ψ1:m
+ψm+2
+‖‖‖‖
+2
+= ‖ψ1:m‖2 −ψm+1ψm+2
+ψ2
+m+2
+, i = 1,...,n.
+This means that all the n sensors lie on a circle when m = 2 or on a sphere when
+m = 3, which contradict Assumption 4. Then, it follows that −2pT
+i ψ1:m +ψm+1 =
+0, i= 1,...,n . By the similar augments used in the proof of Proposition 3, w e can derive
+ψ1:m = 0,ψm+1 = 0. Thus, we obtain ψ = 0. This proves that Φ T Φ/n is nonsingular.
+Moreover, by the similar augments used in the proof of Propos ition 3, we can check
+that the limit lim n→∞ ΦT Φ/n exists and it holds that
+lim
+n→∞
+1
+n ΦT Φ = Eµ
+
+
+4˜p˜pT −2˜p −2‖˜p‖2 ˜p
+−2˜pT 1 ‖˜p‖2
+−2‖˜p‖2 ˜pT ‖˜p‖2 ‖˜p‖4
+
+,
+where Eµ is taken over ˜p ∈ P with respect to µ.
+23
+
+--- PAGE 24 ---
+Lastly, we prove the non-singularity of limn→∞ ΦT Φ/n. Let ψ′ = [ψ′T
+1:m, ψ′
+m+1, ψ′
+m+2]T
+be a vector such that (ψ′)T
+(
+limn→∞ 1
+n ΦT Φ
+)
+ψ′ = 0. Then it holds that Eµ
+[
+(−2˜pTψ′
+1:m +ψ′
+m+1 + ‖˜p‖2ψ′
+m+2)
+0. Denote Pψ ′ = {˜p ∈ P| − 2˜pTψ′
+1:m +ψ′
+m+1 + ‖˜p‖2ψ′
+m+2 = 0 } for every such ψ′. Then
+µ(Pψ ′) = 1. However, every ˜p ∈ Pψ ′ satisﬁes −2˜pTψ′
+1:m +ψ′
+m+1 + ‖˜p‖2ψ′
+m+2 = 0. This
+derives that ψ′
+m+2 = 0. Otherwise, ψ′
+m+2 ⁄= 0. Then every ˜p ∈ Pψ ′ satisﬁes
+‖‖‖‖ ˜p − ψ′
+1:m
+ψ′
+m+2
+‖‖‖‖
+2
+= ‖ψ′
+1:m‖2 −ψ′
+m+1ψ′
+m+2
+(ψ′
+m+2)2 ,
+which contradicts Assumption 4. Accordingly, we proved −2˜pTψ′
+1:m +ψ′
+m+1 = 0. By
+Assumption 3, we can prove that ψ′
+1:m = 0, ψ′
+m+1 = 0 as that used in the proof of
+Proposition 3. Thus, we reach ψ′ = 0 and this entails that limn→∞ ΦT Φ/n is nonsingular.
+This completes the proof.
+A.8 Proof of Theorem 3
+Under Assumptions 1-4, by the similar arguments used in the p roof of Theorem
+2, we have ˆβn −β0 = Op(1/√n). Then it holds that [ ˆβn]1:m = bp0 +Op(1/√n) and
+[ˆβn]m+2 =b +Op(1/√n)> 1. Accordingly, we have
+ˆpn = [ˆβn]1:m
+[ˆβn]m+2
+= bp0 +Op(1/√n)
+b +Op(1/√n) = p0 +Op(1/√n)
+1 +Op(1/√n)
+=p0 +Op(1/√n).
+This completes the proof.
+Appendix B: Auxiliary lemmas
+This subsection contains the auxiliary lemmas used for the p roofs.
+Lemma B1. [43, Chapter 14.3] Let X be a Gaussian random variable with mean zero
+and variance λ2 > 0. Then eX is a lognormal random variable with mean e
+1
+2λ 2
+and
+varianceeλ 2
+(eλ 2
+− 1). Moreover, V
+(
+(eX − E(eX ))2)
+< ∞.
+Lemma B2. Letµn be an empirical distribution with a compact support Q ⊂ Rm, which
+converges to a distribution µ. Then for any continuous and bounded function f (·) on Q,
+it holds that Eµ (f (x)) exists and
+∫
+f (x)dµn(x) →
+∫
+f (x)dµ(x) = Eµ (f (x)), n → ∞,
+where the expectation is taken over x with respect to µ.
+Further, for any continuous and bounded function f (x,c ) on Q × Q 0, where Q0 is
+compact as well, it holds that Eµ (f (x,c )) exists and
+∫
+f (x,c )dµn(x) →
+∫
+f (x,c )dµ(x) = Eµ (f (x,c )), n → ∞
+24
+
+--- PAGE 25 ---
+uniformly on Q0, where the expectation is taken over x with respect to µ.
+Proof. Since the empirical distribution µn converges to µ, by the Portmanteau theorem
+[45], it is straightforward that
+∫
+f (x)dµn(x) →
+∫
+f (x)dµ(x) = Eµ (f (x))< ∞,
+for continuous and bounded f (x) on compact Q. Similarly, for any continuous and
+bounded function f (x,c ) on Q × Q 0, the point-wise convergence holds, i.e. for every
+c ∈ Q 0, ∫
+f (x,c )dµn(x) →
+∫
+f (x,c )dµ(x) = Eµ (f (x,c )), n → ∞.
+Since f (x,c ) is continuous on the compact set Q × Q 0, it is uniformly continuous on
+Q × Q 0. Thus, for every ε > 0, there exists δc > 0 such that for all x ∈ Q and
+c1,c 2 ∈ Q 0, if ‖c1 −c2‖<δ c, then ‖f (x,c 1) −f (x,c 2)‖F <ε . Here, ‖ · ‖F represents the
+Frobenius norm of a matrix ( ·), and it coincidices with the 2-norm when ( ·) is a vector.
+Then
+‖‖‖‖
+∫
+f (x,c 1)dµn(x) −
+∫
+f (x,c 2)dµn(x)
+‖‖‖‖
+F
+≤
+∫
+‖f (x,c 1) −f (x,c 2)‖Fdµn(x) ≤ε.
+Then {gn(c) =
+∫
+f (x,c )dµn(x)}∞
+n=1 is a family of equicontinuity functions. Thus, by the
+Arzel` a–Ascoli Theorem [46], we conclude that
+∫
+f (x,c )dµn(x) →
+∫
+f (x,c )dµ(x) = Eµ (f (x,c )), n → ∞
+uniformly on Q0.
+Lemma B3. [47, Theorem 14.4-1 on page 476] Let {Xk} be a sequence of independent
+random variables with EXk = 0 and EX 2
+k ≤C <∞ for all k and a positive constant C.
+Then, there holds that 1
+n
+∑ n
+k=1Xk =Op(1/√n).
+References
+[1] R. Niu, A. Vempaty, and P. K. Varshney, “Received-signal -strength-based local-
+ization in wireless sensor networks,” Proc. IEEE , vol. 106, no. 7, pp. 1166–1182,
+2018.
+[2] D. Li, K. Wong, Y. H. Hu, and A. Sayeed, “Detection, classi ﬁcation, and tracking
+of targets,” IEEE Signal Processing Magazine , vol. 19, no. 2, pp. 17–29, 2002.
+25
+
+--- PAGE 26 ---
+[3] S. Gezici, Z. Tian, G. Giannakis, H. Kobayashi, A. Molisc h, H. Poor, and
+Z. Sahinoglu, “Localization via ultra-wideband radios: a l ook at positioning as-
+pects for future sensor networks,” IEEE Signal Processing Magazine , vol. 22, no. 4,
+pp. 70–84, 2005.
+[4] C. Soares, J. Xavier, and J. Gomes, “Simple and fast conve x relaxation method
+for cooperative localization in sensor networks using rang e measurements,” IEEE
+Trans. Signal Process., vol. 63, no. 17, pp. 4532–4543, 2015.
+[5] Y. Han, Y. Shen, X.-P. Zhang, M. Z. Win, and H. Meng, “Perfo rmance limits and
+geometric properties of array localization,” IEEE Trans. Inf. Theory , vol. 62, no. 2,
+pp. 1054–1075, 2016.
+[6] G. Zeng, B. Mu, J. Chen, Z. Shi, and J. Wu, “Global and asymp totically eﬃcient
+localization from range measurements,” IEEE Trans. Signal Process. , vol. 70, pp.
+5041–5057, 2022.
+[7] K. C. Ho, “Bias reduction for an explicit solution of sour ce localization using
+TDOA,” IEEE Trans. Signal Process. , vol. 60, no. 5, pp. 2101–2114, 2012.
+[8] Y. Sun, K. C. Ho, and Q. Wan, “Solution and analysis of TDOA localization of a
+near or distant source in closed form,” IEEE Trans. Signal Process. , vol. 67, no. 2,
+pp. 320–335, 2019.
+[9] G. Zeng, B. Mu, L. Shi, J. Chen, and J. Wu, “Consistent and a symptotically eﬃcient
+localization from range-diﬀerence measurements,” IEEE Trans. Inf. Theory , 2024.
+[10] H.-J. Shao, X.-P. Zhang, and Z. Wang, “Eﬃcient closed-f orm algorithms for AOA
+based self-localization of sensor nodes using auxiliary va riables,” IEEE Trans. Signal
+Process., vol. 62, no. 10, pp. 2580–2594, 2014.
+[11] Y. Sun, K. C. Ho, and Q. Wan, “Eigenspace solution for AOA localization in mod-
+iﬁed polar representation,” IEEE Trans. Signal Process. , vol. 68, pp. 2256–2271,
+2020.
+[12] C. Zhou, M. Liu, S. Zhang, R. Zheng, S. Dong, and Z. Liu, “L earning-based max-
+imum likelihood estimator for angle-of-arrival localizat ion,” IEEE Trans. Signal
+Process., vol. 72, pp. 5388–5405, 2024.
+[13] H. C. So and L. Lin, “Linear least squares approach for ac curate received signal
+strength based source localization,” IEEE Trans. Signal Process., vol. 59, no. 8, pp.
+4035–4040, 2011.
+[14] M. Angjelichinoski, D. Denkovski, V. Atanasovski, and L. Gavrilovska, “Cram´ er–rao
+lower bounds of RSS-based localization with anchor positio n uncertainty,” IEEE
+Trans. Inf. Theory , vol. 61, no. 5, pp. 2807–2834, 2015.
+26
+
+--- PAGE 27 ---
+[15] C. Liu, D. Fang, Z. Yang, H. Jiang, X. Chen, W. Wang, T. Xin g, and L. Cai, “RSS
+distribution-based passive localization and its applicat ion in sensor networks,” IEEE
+Trans. Wireless Commun. , vol. 15, no. 4, pp. 2883–2895, 2016.
+[16] Y. Zou and H. Liu, “RSS-based target localization with u nknown model parameters
+and sensor position errors,” IEEE Trans. Veh. Technol. , vol. 70, no. 7, pp. 6969–
+6982, 2021.
+[17] A. Aubry, P. Babu, A. De Maio, G. Fatima, and N. Sahu, “A ro bust framework
+to design optimal sensor locations for TOA or RSS source loca lization techniques,”
+IEEE Trans. Signal Process. , vol. 71, pp. 1293–1306, 2023.
+[18] Y. Li, B. Mukhopadhyay, and M.-S. Alouini, “RSS-based c ooperative localization
+and transmit power(s) estimation using mixed SDP-SOCP,” IEEE Trans. Veh.
+Technol., vol. 72, no. 12, pp. 16 936–16 941, 2023.
+[19] Z. Wang, H. Zhang, T. Lu, and T. A. Gulliver, “Cooperativ e RSS-based local-
+ization in wireless sensor networks using relative error es timation and semideﬁnite
+programming,” IEEE Trans. Veh. Technol. , vol. 68, no. 1, pp. 483–497, 2019.
+[20] J. Shi, G. Wang, and L. Jin, “Least squared relative erro r estimator for RSS based
+localization with unknown transmit power,” IEEE Signal Process Lett. , vol. 27, pp.
+1165–1169, 2020.
+[21] J. Ying and K. Pahlavan, “Precision of RSS-based locali zation in the iot,” Int. J.
+Wireless Inf. Networks , vol. 26, no. 1, pp. 10–23, Mar 2019.
+[22] Y. Hu and G. Leus, “Robust diﬀerential received signal st rength-based localization,”
+IEEE Trans. Signal Process. , vol. 65, no. 12, pp. 3261–3276, 2017.
+[23] X. Li, “RSS-based location estimation with unknown pat hloss model,” IEEE Trans.
+Wireless Commun. , vol. 5, no. 12, pp. 3626–3633, 2006.
+[24] Y.-y. Cheng and Y.-y. Lin, “A new received signal streng th based location estimation
+scheme for wireless sensor network,” IEEE Trans. Consum. Electron., vol. 55, no. 3,
+pp. 1295–1299, 2009.
+[25] P. Tarr ´ ıo, A. M. Bernardos, and J. R. Casar, “Weighted l east squares techniques
+for improved received signal strength based localization, ” Sensors, vol. 11, no. 9,
+pp. 8569–8592, 2011.
+[26] A. Coluccia and F. Ricciato, “RSS-based localization v ia bayesian ranging and
+iterative least squares positioning,” IEEE Commun. Lett. , vol. 18, no. 5, pp. 873–
+876, 2014.
+[27] R. M. Vagheﬁ, M. R. Gholami, R. M. Buehrer, and E. G. Strom , “Cooperative
+received signal strength-based sensor localization with u nknown transmit powers,”
+IEEE Trans. Signal Process. , vol. 61, no. 6, pp. 1389–1403, 2013.
+27
+
+--- PAGE 28 ---
+[28] N. Salman, M. Ghogho, and A. H. Kemp, “Optimized low comp lexity sensor node
+positioning in wireless sensor networks,” IEEE Sensors J. , vol. 14, no. 1, pp. 39–46,
+2014.
+[29] M. Larsson, V. Larsson, K. ˚Astr¨ om, and M. Oskarsson, “Single-source localization
+as an eigenvalue problem,” IEEE Trans. Signal Process., vol. 73, pp. 574–583, 2025.
+[30] S. Tomic, M. Beko, and R. Dinis, “RSS-based localizatio n in wireless sensor net-
+works using convex relaxation: Noncooperative and coopera tive schemes,” IEEE
+Trans. Veh. Technol., vol. 64, no. 5, pp. 2037–2050, 2015.
+[31] E. L. Lehmann and G. Casella, Theory of Point Estimation , 2nd ed. New York,
+NY, USA: Springer-Verlag, 1998.
+[32] B. Mu, E.-W. Bai, W. X. Zheng, and Q. Zhu, “A globally cons istent nonlinear
+least squares estimator for identiﬁcation of nonlinear rat ional systems,” Automatica,
+vol. 77, pp. 322–335, 2017.
+[33] J. H. Lee and R. M. Buehrer, Fundamentals of Received Signal Strength-Based
+Position Location. John Wiley & Sons, Ltd, 2011, ch. 11, pp. 359–394.
+[34] K. N. R. S. V. Prasad, E. Hossain, and V. K. Bhargava, “Ene rgy eﬃciency in
+massive MIMO-based 5G networks: Opportunities and challen ges,” IEEE Wirel.
+Commun., vol. 24, no. 3, pp. 86–94, 2017.
+[35] ——, “Machine learning methods for RSS-based user posit ioning in distributed
+massive MIMO,” IEEE Trans. Wireless Commun. , vol. 17, no. 12, pp. 8402–8417,
+2018.
+[36] T. S. Rappaport, Wireless Communications: Principles and Practice , 2nd ed. Cam-
+bridge University Press, 2024.
+[37] N. Patwari, J. Ash, S. Kyperountas, A. Hero, R. Moses, an d N. Correal, “Locat-
+ing the nodes: cooperative localization in wireless sensor networks,” IEEE Signal
+Process Mag., vol. 22, no. 4, pp. 54–69, 2005.
+[38] P. Tarrio, A. M. Bernardos, J. A. Besada, and J. R. Casar, “A new positioning
+technique for RSS-based localization based on a weighted le ast squares estimator,”
+in 2008 IEEE International Symposium on Wireless Communication S ystems, 2008,
+pp. 633–637.
+[39] A. Coluccia and F. Ricciato, “On ML estimation for autom atic RSS-based indoor
+localization,” in IEEE 5th International Symposium on Wireless Pervasive Com-
+puting 2010 , 2010, pp. 495–502.
+[40] A. Coulson, A. Williamson, and R. Vaughan, “A statistic al basis for lognormal
+shadowing eﬀects in multipath fading channels,” IEEE Trans. Commun. , vol. 46,
+no. 4, pp. 494–502, 1998.
+28
+
+--- PAGE 29 ---
+[41] R. I. Jennrich, “Asymptotic properties of non-linear l east squares estimators,” The
+Annals of Mathematical Statistics , vol. 40, no. 2, pp. 633–643, 1969.
+[42] C. Gourieroux and A. Monfort, Statistics and Econometric Models . Cambridge
+University Press, 1995, vol. 1.
+[43] N. L. Johnson, S. Kotz, and N. Balakrishnan, Continuous univariate distributions ,
+2nd ed. New York: John wiley & sons, 1994, vol. 2.
+[44] G. Wang, P. Xiang, and K. C. Ho, “Bias reduced semideﬁnit e relaxation method
+for 3-D moving object localization using AOA,” IEEE Trans. Wireless Commun. ,
+vol. 22, no. 11, pp. 7377–7392, 2023.
+[45] A. van der Vaart and J. Wellner, Weak Convergence and Empirical Processes: With
+Applications to Statistics , ser. Springer Series in Statistics. Springer, 1996.
+[46] C. Arzel` a, “Sulle funzioni di linee,” Mem. Accad. Sci. Ist. Bologna Cl. Sci. Fis.
+Mat., vol. 5, pp. 55–74, 1895.
+[47] Y. M. Bishop, S. E. Fienberg, and P. W. Holland, Discrete multivariate analysis:
+Theory and practice . New York: Springer-Verlag, 2007.
+29

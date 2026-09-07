@@ -1,0 +1,44 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{hyperref}
+\title{Focused Comparison of RSS Localization Start Methods}
+\author{BasinLoc experiment report}
+\date{}
+\begin{document}
+\maketitle
+\section{Question}
+Under the known-channel RSS model, does K-means add value beyond objective prescreening, does using the literal K-means arithmetic means change the result, and how do the multistart methods compare with the two-step estimator of Hu et al. (2025)?
+\section{Design}
+The study uses 4 geometries, 5 noise realizations per geometry, 10 anchors, and a three-IPOPT-solve budget for all three multistart methods. Candidate selection uses 50 Latin-hypercube points and keeps 30 after objective prescreening. The arithmetic-mean variant is a diagnostic of the literal cluster-mean start rule. The Hu method is a standalone estimator and therefore uses no IPOPT solves.
+\section{Results}
+\begin{table}[h]\centering
+\caption{Accuracy and empirical best-known objective recovery.}
+\begin{tabular}{lrrrrr}\toprule
+Method & Hit rate & Median error (m) & RMSE (m) & P90 error (m) & P90 regret \\ \midrule
+Prescreen Top-3 & 100.0\% & 2034.86 & 3530.00 & 4993.52 & 2.31e-14 \\
+Prescreen + K-means (best member) & 100.0\% & 2034.86 & 3530.00 & 4993.52 & 2.31e-14 \\
+Prescreen + K-means (arithmetic means) & 95.0\% & 2034.86 & 4072.91 & 7029.58 & 3.07e-14 \\
+Hu two-step & 0.0\% & 2838.15 & 7837.13 & 10188.36 & 16.4 \\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[h]\centering
+\caption{Paired comparison against prescreen Top-3. Win/tie/loss uses the attained objective directly.}
+\begin{tabular}{lrrrrr}\toprule
+Method & Win & Tie & Loss & Mean regret delta & Median error delta (m) \\ \midrule
+Prescreen + K-means (best member) & 0.0\% & 100.0\% & 0.0\% & 2.38e-15 & 0.00 \\
+Prescreen + K-means (arithmetic means) & 0.0\% & 95.0\% & 5.0\% & 0.278 & -0.00 \\
+Hu two-step & 0.0\% & 0.0\% & 100.0\% & 7.96 & 448.38 \\
+\bottomrule\end{tabular}\end{table}
+\begin{table}[h]\centering
+\caption{Mean computational cost per dataset.}
+\begin{tabular}{lrrrr}\toprule
+Method & Selection evals & IPOPT solves & IPOPT objective evals & Wall time (s) \\ \midrule
+Prescreen Top-3 & 50.0 & 3.0 & 21.6 & 0.0121 \\
+Prescreen + K-means (best member) & 50.0 & 3.0 & 27.9 & 0.0170 \\
+Prescreen + K-means (arithmetic means) & 50.0 & 3.0 & 41.6 & 0.0243 \\
+Hu two-step & 0.0 & 0.0 & 0.0 & 0.0002 \\
+\bottomrule\end{tabular}\end{table}
+\section{Interpretation guardrails}
+The independent high-budget reference is recorded separately. The empirical best-known objective is the minimum objective observed across that reference and all tested methods; it is not a proof of global optimality. All three multistart methods have equal local-solve budgets and share the same candidate cloud and objective prescreen. The mean row is diagnostic: it tests the literal use of K-means arithmetic means as starts, while the best-member row isolates diversity without moving starts away from sampled low-cost candidates. The Hu estimator is not an equal-budget multistart method; it is included as an external literature baseline and its runtime is reported explicitly.
+\end{document}

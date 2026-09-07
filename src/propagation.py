@@ -24,7 +24,8 @@ than GPS-grade error.
 
 Every parameter is configurable and none is load-bearing: the defaults are simply
 reasonable macro-cell-scale picks, and the same simulator serves the solver, the
-CRLB, the tests and the Streamlit app.
+CRLB utilities and tests. These are illustrative simulation assumptions, not a
+calibration against a measured Tehran radio deployment.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ import numpy as np
 
 #: Reference distance of the RSSI model, metres.
 D0_M = 1.0
+MIN_DIST_M = 1e-6
 
 #: Default RSSI shadowing std, dB (typical urban macro shadow fading).
 DEFAULT_SIGMA_DB = 6.0
@@ -63,6 +65,12 @@ class RssiParams:
     sigma_db: float = DEFAULT_SIGMA_DB
     d0_m: float = D0_M
 
+    def __post_init__(self) -> None:
+        if not np.all(np.isfinite([self.p0_dbm, self.beta, self.sigma_db, self.d0_m])):
+            raise ValueError("RSS parameters must be finite")
+        if self.beta <= 0 or self.d0_m <= 0 or self.sigma_db < 0:
+            raise ValueError("RSS requires beta>0, d0>0 and sigma>=0")
+
 
 @dataclass(frozen=True)
 class RangeParams:
@@ -70,6 +78,10 @@ class RangeParams:
 
     sigma_d_m: float = DEFAULT_SIGMA_D_M
     b_true_m: float = DEFAULT_B_TRUE_M
+
+    def __post_init__(self) -> None:
+        if not np.all(np.isfinite([self.sigma_d_m, self.b_true_m])) or self.sigma_d_m < 0 or self.b_true_m < 0:
+            raise ValueError("range noise and common excess-path bias must be finite and non-negative")
 
 
 @dataclass(frozen=True)
@@ -93,9 +105,10 @@ def rssi_mean(d: np.ndarray, p0: float, beta: float, d0: float = D0_M) -> np.nda
     ``d`` may be a scalar or array; ``d0`` is the reference distance in metres.
     """
     d = np.asarray(d, dtype=float)
-    # Guard d == 0 (target exactly on top of an anchor): log10(0) = -inf is the
-    # correct limiting path loss, but the +eps keeps the arithmetic finite.
-    return p0 - 10.0 * beta * np.log10(np.maximum(d, np.finfo(float).eps) / d0)
+    RssiParams(p0_dbm=p0, beta=beta, d0_m=d0)
+    if not np.all(np.isfinite(d)) or np.any(d < 0):
+        raise ValueError("distances must be finite and non-negative")
+    return p0 - 10.0 * beta * np.log10(np.maximum(d, MIN_DIST_M) / d0)
 
 
 def rssi_grad_enu(p: np.ndarray, anchors: np.ndarray, p0: float, beta: float,
@@ -108,10 +121,12 @@ def rssi_grad_enu(p: np.ndarray, anchors: np.ndarray, p0: float, beta: float,
     p = np.asarray(p, dtype=float)
     anchors = np.atleast_2d(np.asarray(anchors, dtype=float))
     d = np.linalg.norm(anchors - p, axis=1)
-    d_safe = np.where(d > 0.0, d, 1.0)  # keep finite on exact-coincident anchors
+    d_safe = np.maximum(d, MIN_DIST_M)
     c = -10.0 * beta / np.log(10.0)
     dh_dx = c * (p[0] - anchors[:, 0]) / d_safe**2
     dh_dy = c * (p[1] - anchors[:, 1]) / d_safe**2
+    dh_dx[d <= MIN_DIST_M] = 0.0
+    dh_dy[d <= MIN_DIST_M] = 0.0
     return dh_dx, dh_dy
 
 
@@ -135,6 +150,8 @@ def simulate_rssi_measurements(
 
     d = np.linalg.norm(anchors - p, axis=1)
     mean = rssi_mean(d, params.p0_dbm, params.beta, params.d0_m)
+    if params.sigma_db <= 0.0:
+        return mean.copy()
     return mean + rng.normal(0.0, params.sigma_db, size=len(anchors))
 
 

@@ -1,0 +1,86 @@
+[
+  {
+    "method": "positive_top2k_sdu_incumbent",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.04,
+    "generation_failure_rate": 0.02,
+    "effect": {
+      "n_pairs": 96,
+      "delta_rmse_m": 10.369369074233077,
+      "ci_low_m": -26.634194437517568,
+      "ci_high_m": 47.826658621253586,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  },
+  {
+    "method": "positive_top2k_sdu_last",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.07,
+    "generation_failure_rate": 0.03,
+    "effect": {
+      "n_pairs": 93,
+      "delta_rmse_m": -28.87390161707657,
+      "ci_low_m": -102.84673897087528,
+      "ci_high_m": 36.70039027328915,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  },
+  {
+    "method": "positive_top2k_sr_ml",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.04,
+    "generation_failure_rate": 0.02,
+    "effect": {
+      "n_pairs": 96,
+      "delta_rmse_m": 5.438489419958103,
+      "ci_low_m": -16.744870577386866,
+      "ci_high_m": 24.362888688763736,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  },
+  {
+    "method": "spatial_nms_sdu_incumbent",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.03,
+    "generation_failure_rate": 0.02,
+    "effect": {
+      "n_pairs": 97,
+      "delta_rmse_m": 22.352782904950004,
+      "ci_low_m": -17.295207729616138,
+      "ci_high_m": 60.963442900220535,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  },
+  {
+    "method": "spatial_nms_sdu_last",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.08,
+    "generation_failure_rate": 0.04,
+    "effect": {
+      "n_pairs": 91,
+      "delta_rmse_m": 16.33606166740421,
+      "ci_low_m": -23.096877022855914,
+      "ci_high_m": 62.5472290695451,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  },
+  {
+    "method": "spatial_nms_sr_ml",
+    "scope": "positive-only minus generation-box, first 100 identical scenes",
+    "positive_failure_rate": 0.03,
+    "generation_failure_rate": 0.02,
+    "effect": {
+      "n_pairs": 97,
+      "delta_rmse_m": 14.798655959113631,
+      "ci_low_m": 1.5902141714549822,
+      "ci_high_m": 27.31451050841214,
+      "bootstrap_unit": "paired scene",
+      "bootstrap_replicates": 4000
+    }
+  }
+]

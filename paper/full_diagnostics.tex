@@ -1,0 +1,83 @@
+\subsection{Full-run evidence and finite-noise behavior}
+The two Mode-1 runs perform 1,044,000 local solves in total. Both use the
+original scene seeds and are computational replications, not independent
+confirmatory samples. The $N=10$ experiment is a separate budget ablation.
+\begin{center}\small\begin{tabular}{rrr}\toprule
+$\sigma$ & $N=10$: members minus Top-3 (m) & Paired 95\% CI (m) \\\midrule
+0 & 15.0 & [-30.2, 62.1] \\
+2 & 2.7 & [-3.7, 10.2] \\
+4 & 5.2 & [-29.0, 39.1] \\
+6 & -10.3 & [-33.9, 11.5] \\
+8 & -2.3 & [-31.1, 24.8] \\
+10 & -3.9 & [-31.5, 22.5] \\
+\bottomrule\end{tabular}\end{center}
+Different methods can share almost all solutions while rare local minima
+dominate squared error. Lower noisy likelihood is not necessarily lower
+position error, even when more starts find a better objective.
+At zero noise with $N=50$, LHS Top-3 has seven errors above 1 m in 1000
+scenes: its RMSE is 48.63 m even though P99 is essentially zero. All seven
+are accepted local solves; zero solver-failure rate is not zero wrong-basin
+rate. Hu-initialized IPOPT has no such errors in this noiseless sample.
+At 10 dB, however, raw Hu RMSE is 132.4 km, versus 1961.9 m after ROI
+projection and 1648.8 m after IPOPT refinement. A finite output is not a
+statistical-accuracy guarantee, and six anchors do not establish an
+asymptotic literature claim. These are explicitly different estimators.
+The fixed-geometry experiment uses 300 independent noise realizations per
+condition, four noise levels, three preselected geometries and both domains:
+381,600 additional local solves. The following table uses best-of-50.
+\begin{center}\small\begin{tabular}{rrrrrr}\toprule
+Geometry & $\sigma$ & Bias norm (m) & tr(Cov) (m$^2$) & MSE (m$^2$) & Ratio \\\midrule
+0 & 0.1 & 0.707 & 356.47 & 356.97 & 1.031 \\
+0 & 6 & 258.506 & 315016.77 & 381842.20 & 0.562 \\
+1 & 0.1 & 1.501 & 164.66 & 166.91 & 0.972 \\
+1 & 6 & 335.522 & 1313472.69 & 1426047.86 & 1.498 \\
+2 & 0.1 & 0.074 & 132.68 & 132.68 & 1.013 \\
+2 & 6 & 268.725 & 1187779.10 & 1259992.31 & 1.645 \\
+\bottomrule\end{tabular}\end{center}
+This table is unbounded only. MSE equals covariance trace plus squared bias
+to numerical precision. Bias is an empirical estimate, not an unbiased
+estimate of bias magnitude. Coordinatewise bootstrap intervals are saved
+separately; all intervals here are pointwise, not simultaneous.
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{\BasinPaperRoot/figures/full_fixed_geometry.png}
+\caption{Best-of-50, fixed geometries: pointwise 95\% noise-realization
+bootstrap intervals. The dashed line is a regular unbiased benchmark,
+not a constraint-aware efficiency target. Finite-noise ratios need not
+approach one monotonically or from above.}\end{figure}
+\subsection{Fresh multi-source comparison}
+The predeclared fixed-condition experiment uses 1000 fresh paired scenes,
+$M=90$, $N=441$, $K=3$, $\alpha=2.5$, and 4 dB shadowing. Power/shadowing
+generation-box constraints are used in this primary experiment.
+\begin{center}\small\begin{tabular}{lrrr}\toprule
+Policy and returned iterate & Valid / 1000 & Conditional RMSE (m) & Failure (\%) \\\midrule
+Strict threshold, SR-ML & 4 & 292.3 & 99.6 \\
+Strict threshold, last & 0 & -- & 100.0 \\
+Positive top-2K, SR-ML & 936 & 236.2 & 6.4 \\
+Positive top-2K, last & 905 & 221.6 & 9.5 \\
+Positive top-2K, incumbent & 936 & 167.8 & 6.4 \\
+Spatial NMS, SR-ML & 925 & 234.1 & 7.5 \\
+Spatial NMS, last & 890 & 221.3 & 11.0 \\
+Spatial NMS, incumbent & 925 & 176.1 & 7.5 \\
+\bottomrule\end{tabular}\end{center}
+Rows with different valid populations must not be compared by simply
+subtracting their conditional RMSEs. The paired contrasts below use common
+successful scenes. A negative difference favors the first method.
+\begin{center}\small\begin{tabular}{lrrr}\toprule
+Paired contrast & Pairs & Difference (m) & 95\% CI (m) \\\midrule
+NMS minus top-2K, SR-ML & 925 & 2.5 & [-9.7, 14.0] \\
+NMS last minus SR-ML & 890 & 4.5 & [-18.0, 26.9] \\
+NMS incumbent minus SR-ML & 925 & -58.0 & [-76.9, -41.5] \\
+NMS incumbent minus last & 890 & -73.6 & [-93.8, -54.9] \\
+\bottomrule\end{tabular}\end{center}
+The primary one-refinement contrast does not demonstrate NMS accuracy
+superiority. Eleven scenes succeed with top-2K but not NMS, with none in
+the reverse direction (exact paired discordance test $p=0.000977$).
+For NMS, 317 trajectories have a material objective increase, and 35
+incumbents survive a later failure. The incumbent accuracy improvement
+is encouraging but secondary, and uses up to seven refinements versus one.
+A separate positive-only nuisance-domain check uses the first 100 fresh
+scenes; it is not pooled with the 1000-scene experiment. Non-quick legacy
+parameter sweeps use 30 trials per setting, not the published 5000.
+Failure intervals, tail errors, declared missing-output risk scores,
+per-iteration traces and independent objective reconstructions are saved
+alongside the tables. No result establishes field performance.

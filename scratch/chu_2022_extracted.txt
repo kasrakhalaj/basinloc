@@ -1,0 +1,1304 @@
+
+--- PAGE 1 ---
+1
+RSS-based Multiple Sources Localization with
+Unknown Log-normal Shadow Fading
+Yueyan Chu, Wenbin Guo, Member, IEEE, Kangyong You, Student Member, IEEE,
+Lei Zhao, Tao Peng, and Wenbo Wang, Senior Member, IEEE
+Abstract—Multi-source localization based on received signal
+strength (RSS) has drawn great interest in wireless sensor
+networks. However, the shadow fading term caused by obstacles
+cannot be separated from the received signal, which leads to se-
+vere error in location estimate. In this paper, we approximate the
+log-normal sum distribution through Fenton-Wilkinson method
+to formulate a non-convex maximum likelihood (ML) estimator
+with unknown shadow fading factor. In order to overcome the
+difﬁculty in solving the non-convex problem, we propose a novel
+algorithm to estimate the locations of sources. Speciﬁcally, the
+region is divided into 𝑁 grids ﬁrstly, and the multi-source
+localization is converted into a sparse recovery problem so that
+we can obtain the sparse solution. Then we utilize the K-means
+clustering method to obtain the rough locations of the off-
+grid sources as the initial feasible point of the ML estimator.
+Finally, an iterative reﬁnement of the estimated locations is
+proposed by dynamic updating of the localization dictionary.
+The proposed algorithm can efﬁciently approach a superior local
+optimal solution of the ML estimator. It is shown from the
+simulation results that the proposed method has a promising
+localization performance and improves the robustness for multi-
+source localization in unknown shadow fading environments.
+Moreover, the proposed method provides a better computational
+complexity from 𝑂„𝐾3𝑁3”to 𝑂„𝑁3”.
+Index Terms —Multi-source localization, received signal
+strength, shadow fading, maximum likelihood estimator, location
+estimate, sparse recovery, localization dictionary.
+I. I NTRODUCTION
+L
+OCALIZATION has been playing an increasingly essen-
+tial role in both military and commercial applications [1].
+Positioning systems are divided into active positioning and
+passive positioning according to whether the reconnaissance
+equipment emits radio signals. Active positioning is charac-
+terized by all-weather and high-speed positioning, which is
+widely used in radio-frequency identiﬁcation (RFID) [2], traf-
+ﬁc alert and collision avoidance systems (TCAS) [3] and other
+applications. Unlike active positioning, where radio signals
+are emitted by transmitters, passive positioning has received
+considerable attention due to good concealment, strong anti-
+interference ability and low cost in recent years and is applied
+in Global Positioning System (GPS), wireless sensor networks
+(WSNs), tracking radars and vision system [4]. In particular,
+localization in WSNs has a broad spectrum of applications
+in ﬁelds such as disaster monitoring, smart home, indoor
+navigation and animal tracking [5]–[8].
+The main method of obtaining the target position in WSNs
+is to exploit the measurements of the signals received by
+sensors employed in the region of interest (ROI). The most
+commonly used measurements are time of arrival (TOA) [9],
+[10], time difference of arrival (TDOA) [11], [12], direction
+of arrival (DOA) [13], [14], angle of arrival (AOA) [15], [16]
+and received signal strength (RSS) [17]–[19]. Precise timing
+synchronization of each sensor node is required for most
+of TOA and TDOA technique, while localization for DOA
+and AOA requires each sensor node to provide a directional
+antenna array. These methods have high accuracy, however,
+they are difﬁcult to arrange in low-cost WSNs. Compared
+with the above methods which have strict requirements for
+hardware equipment, RSS-based localization becomes appeal-
+ing due to its simplicity and low energy-consumption, and is
+easily obtained from existing electronic systems. Moreover,
+it can be fused into other systems as a hybrid localization
+approach [20]–[26]. Therefore, RSS-based localization has
+aroused extensive attention in WSNs.
+A. Related Works
+In the following, we review research works related to
+RSS-based localization including the single-source localiza-
+tion and multi-source localization, where methods based on
+optimization, compressed sensing (CS) [18], [27] and machine
+learning [28] are proposed, respectively. Especially, range-
+based solutions are more popular than range-free approaches
+according to the path loss model for its simplicity.
+1) Single-source Localization: Early method for RSS-based
+single-source localization (RSSL) is to determine the location
+of the source by trilateration, which converts the RSS val-
+ues into distances between the source and the sensor nodes
+based on a certain propagation model [29]. As a result of
+vulnerability against noise, propagation models and sensors,
+the trilateration method is replaced by methods based on
+optimization, which consider unknown propagation parameters
+and noise. A least-square (LS) algorithm is proposed in
+[30], where unknown transmit power is eliminated through
+energy ratios between sensors. A maximum likelihood (ML)
+estimation method is put forward in [31], which enhances
+the robustness against noise. Since the RSSL is a highly
+non-convex and non-linear parameter estimation problem and
+the ML estimation based method has a high computational
+complexity in order to ﬁnd a global optimal solution, methods
+by applying efﬁcient convex relaxations that are based on
+second-order cone programming (SOCP) and semideﬁnite
+programming (SDP) to relax the ML estimation are proposed
+in [32], [33]. Besides, the RSSL is studied in [34]–[36] when
+the propagation parameters are unknown.
+2) Multi-source Localization: Gradually, RSS-based multi-
+source localization (RMSL) has extensively aroused interest
+of researchers. RMSL, more speciﬁcally, is RSS-based co-
+channel multi-source localization, where the RSS measure-
+ment of a sensor node is the linear superposition of multiple
+sources power and there is no longer a clear correspondence
+between RSS and sensor-source distance, which makes RMSL
+arXiv:2110.10435v1  [eess.SP]  20 Oct 2021
+
+--- PAGE 2 ---
+2
+more challenging. An ML estimation based method for RMSL
+is ﬁrstly proposed in [37], which considers a multiresolution
+search algorithm and an expectation-maximization (EM) like
+iterative algorithm to start a coordinate search in the ROI
+discreted into a set of grid points. Additionally, distributed par-
+ticle ﬁlters with Gaussian mixer approximation are proposed
+to localize and track multiple moving targets in [38]. However,
+these methods bring high computational complexity. Instead,
+an approach based on CS is proposed for RMSL [18], [27],
+[39], which utilizes the sparsity of the source locations in the
+grid space. As a result, the estimated locations of the sources
+on the candidate grid points can be obtained via general sparse
+recovery algorithms.
+3) RSS-based Localization under Shadow Fading: It is a
+remarkable fact that the aforementioned works in the RMSL
+mainly consider the obstacle-free environment. While, shadow
+fading, belonging to multiplicative noise, is caused by obsta-
+cles in the environment and exerts a tremendous inﬂuence
+on RSS-based localization. Numerous studies show that the
+shadow fading channel is widely embedded to establish a radio
+propagation model in wireless communication applications
+such as cellular communication, surface communication, and
+broadcast reception. Hence, considerable RSS-based localiza-
+tion approaches under shadow fading have been proposed
+in the past few years. A SDP-based method is proposed in
+[34]. Besides, an ML estimation based method is presented to
+solve the problem of RSSL under mixture shadow fading [40].
+The multiplicative noise is converted into additive noise by
+expressing the RSS measurements in the logarithmic domain
+in the approaches mentioned above for RSSL to realize the
+localization.
+Nevertheless, it is a huge challenge for RMSL under shadow
+fading. The RSS value of each sensor node is a linear
+superposition of multiple signals from sources, that is, the
+sum of log-normal random variables in terms of probabil-
+ity. Hence, the signal and noise cannot be separated in the
+logarithmic domain. Furthermore, since moment generating
+function (MGF) of log-normal random variables is not deﬁned
+[41], the probability density function (PDF) of log-normal sum
+distributions cannot be expressed exactly [42]. Consequently,
+it is impossible to propose algorithms based on classical esti-
+mations such as ML estimation, minimum variance unbiased
+(MVU) estimation, Bayesian estimation, etc. To the best of
+our knowledge, a minimum mean square error (MMSE) based
+method, which is an unbiased estimation, is proposed in [43],
+[44] for RMSL in recent years, which approximates the log-
+normal sum distribution through a log-normal distribution.
+The sum of log-normal random variables is common in
+communications problems, such as the analysis of co-channel
+interference in cellular mobile systems, the error performance
+analysis of an ultra-wide-band (UWB) system [45] and the
+computation of outage probabilities [46]. There are several
+approximation methods in the literature [47] based on a
+log-normal distribution to approximate the log-normal sum
+distribution, such as Fenton-Wilkinson (F-W) method based
+on moments matching [42], Schwartz-Yeh (S-Y) method based
+on exact moments of two log-normal random variables via
+iterations [48], Beaulieu-Xie method using a linearizing trans-
+form with a linear minimax approximation [46] and Schleher’s
+method based on cumulants matching [49].
+B. Contributions
+In this paper, we investigate the RMSL problem with
+unknown transmitted power and shadow fading factor in
+an environment with obstacles. First, the ML estimator is
+formulated by Fenton-Wilkinson (F-W) method. Then a novel
+sparse dictionary updating (SDU) based algorithm is proposed
+to estimate the locations of sources. The main contributions
+of this paper are illustrated as follows:
+ Different from the MMSE method in [43], [44], we
+utilize the maximum likelihood estimation criterion to
+formulate an optimization problem. Then, we make use of
+the Sequential Quadratic Programming (SQP) method to
+solve this non-convex problem and obtain the estimated
+locations of the sources.
+ Due to the non-linearity and non-convexity of the afore-
+mentioned optimization problem, we adjust the grid
+points set iteratively and propose the sparse dictionary
+updating (SDU) method to approach a better local optimal
+solution against the problem that the gradient descent
+method is sensitive to the initial value.
+The remainder of this paper is organized as follows. Section
+II presents the system model for RMSL and formulates an ML
+estimator by F-W method. The proposed SDU algorithm is
+given in Section III. Numerical simulation results are shown to
+evaluate the performance of the proposed algorithm in Section
+IV . Section V concludes our paper.
+Notation: N denotes the set of positive integers. 𝑥𝑖 is the𝑖th
+element of the vector x.»A…𝑖𝑗 is the „𝑖𝑗”th element of the
+matrixA.kk0 andkk1 are𝑙0-norm and𝑙1-norm, respectively.
+„”𝑇 denotes transpose operator. Efg and Varfg denote the
+mean and variance, respectively. Pr„”denotes the probability
+and 𝑠𝑡𝑑„”is the standard deviation.
+II. P ROBLEM FORMULATION
+In this section, we present the system model in a log-
+normal shadow fading environment with unknown transmitted
+power and shadow fading factor. Then, Fenton-Wilkinson (F-
+W) method is described to approximate the log-normal sum
+distributions and the RSS-based maximum likelihood (ML)
+estimator is formulated.
+A. System Model
+A two-dimensional (2-D) rectangular area with length and
+width respectively being𝑙 and𝑤, is considered, which consists
+of𝑀2 N sensor nodes and𝐾2 N source nodes, where𝐾 2.
+Let t𝑘 = »𝑢𝑘𝑣𝑘…𝑇 and a𝑚 = »𝑢𝑚𝑣𝑚…𝑇 be the locations
+of the source node and the sensor node, respectively, where
+𝑘 = 1 2𝐾 and 𝑚= 1 2𝑀 . Sources and sensors are
+randomly distributed in the region of interest (ROI) as shown
+in Fig. 1.
+Firstly, the case of the single source is discussed. The
+Euclidean distance 𝑑𝑚 between the source node and the 𝑚th
+sensor node can be denoted as:
+𝑑𝑚=kt a𝑚k2=
+√︁
+„𝑢 𝑢𝑚”2‚„𝑣 𝑣𝑚”2 (1)
+
+--- PAGE 3 ---
+3
+obstacles
+Fig. 1: System model for RMSL under shadow fading
+where t =»𝑢𝑣…𝑇 represents the two-dimensional coordinate
+of the source node. The poor performance of the localization
+is observed under shadow fading caused by obstacles [30].
+Hence, the received power is commonly modeled by the log-
+normal shadow fading [35]. We assume that the source node
+transmits a signal and sensor nodes can obtain the received
+signal strength (RSS) from the source node. The RSS, 𝑃𝑚 (in
+dBm), at the 𝑚th sensor node, is presented by [35], [50]
+𝑃𝑚=𝑃0  10𝛼𝑙𝑔„𝑑𝑚
+𝑑0
+”‚𝜉𝑚 𝑚 = 1 2 𝑀 (2)
+where𝑃𝑚 represents the logarithm of the received power at the
+sensor node, 𝑃0 (in dBm) is the reference power at distance
+𝑑0 from the source node, 𝛼 is the path-loss exponent (PLE)
+which depends on the environment and is typically between
+2 and 5 [51]. Since it is not the focus of our work, 𝛼 = 25
+is assumed, which is considered to be a priori value. 𝜉𝑚 is a
+zero-mean Gaussian random variable with variance 𝜎2 which
+models the log-normal shadow fading, i.e., 𝜉𝑚 N„0𝜎 2”.
+Then, for a scenario of multiple co-channel source nodes,
+the RSS in linear scale at the 𝑚th sensor node can be denoted
+by [43]
+𝑟𝑚=
+𝐾∑︁
+𝑘=1
+𝑐0𝑃𝑘𝑑 𝛼
+𝑚𝑘 10
+𝜉𝑚𝑘
+10 ‚𝜀𝑚 𝑚 = 1 2 𝑀 (3)
+where𝑃𝑘 is the transmitted power of the 𝑘th source node,𝑑𝑚𝑘
+represents the Euclidean distance between the𝑚th sensor node
+and the𝑘th source node,𝜉𝑚𝑘 is an independent and identically
+distributed zero-mean Gaussian random variable with variance
+𝜎2
+𝑠 which is called shadow fading factor and is unknown in
+our paper, 𝜀𝑚 is the receiver noise modeled as additive white
+Gaussian noise and the coefﬁcient 𝑐0 is given by [4]
+𝑐0= 𝐺𝑡 L 1
+𝑡 𝐺𝑟 L 1
+𝑟 𝜆2
+„4𝜋”2  (4)
+where 𝐺𝑡 and L𝑡 (or 𝐺𝑟 and L𝑟 ) denote antenna gain and
+system loss factor of a transmitter (or a receiver), respectively,
+and 𝜆 is the wavelength of the transmitted signal. In order to
+simplify the model, we reasonably assume 𝑐0= 1. Moreover,
+since shadow fading has much bigger effects compared with
+the white Gaussian noise (WGN), the WGN, i.e., 𝜀𝑚, is
+ignored in our model [52]. Therefore, the RSS in our work
+will be expressed as:
+𝑟𝑚=
+𝐾∑︁
+𝑘=1
+𝑃𝑘𝑑 𝛼
+𝑚𝑘 10
+𝜉𝑚𝑘
+10  𝑚 = 1 2 𝑀 (5)
+B. The Approximation of the Log-normal Sum Distribution by
+F-W Method
+The RSS denoted by (5) is the sum of log-normal random
+variables. Since general closed-form expressions for the proba-
+bility density functions of the log-normal sum distributions are
+unknown, traditional estimators based on maximum likelihood
+and minimum variance unbiased can not be employed directly
+[44]. Therefore, F-W method is adopted in our work to
+approximate the log-normal sum distribution. Compared with
+other methods, the F-W method is simple without iterations,
+and tries to directly match the ﬁrst and second moments of the
+log-normal sum distribution by a log-normal distribution. Most
+importantly, the F-W method provides a closed-form expres-
+sion for all the moments of the log-normal sum distribution
+after approximation [53].
+We ﬁrst assume that 𝑟𝑚𝑘 is a log-normal random variable,
+which denotes the RSS at the 𝑚th sensor node from the 𝑘th
+source node, i.e., 𝑟𝑚𝑘 = 𝑃𝑘𝑑 𝛼
+𝑚𝑘 10
+𝜉𝑚𝑘
+10 . Then, the RSS at the
+𝑚th sensor node, 𝑟𝑚, is obtained by (5):
+𝑟𝑚=
+𝐾∑︁
+𝑘=1
+𝑟𝑚𝑘 (6)
+and it can be approximated as e𝑟𝑚=𝑒𝑋, where 𝑋 is a normal
+random variable with mean 𝜇𝑚 and variance 𝜎2
+𝑚. Let us
+consider 𝑟𝑚𝑘 from different source nodes being independent,
+and Ef𝑟𝑚g and Varf𝑟𝑚g are derived by [44]
+Ef𝑟𝑚g=𝛽
+𝐾∑︁
+𝑘=1
+𝑃𝑘𝑑 𝛼
+𝑚𝑘 (7a)
+Varf𝑟𝑚g=𝛽2„𝛽2  1”
+𝐾∑︁
+𝑘=1
+„𝑃𝑘𝑑 𝛼
+𝑚𝑘”2 (7b)
+where 𝛽 = „ln 10”2𝜎2
+𝑠
+200 . Then, the mean and variance of e𝑟𝑚 are
+obtained via the F-W method to match the ﬁrst and second
+moments of the log-normal sum distribution by [44]
+𝜇𝑚= 2 ln„Ef𝑟𝑚g”  1
+2 ln
+
+E2f𝑟𝑚g‚Varf𝑟𝑚g
+
+ (8a)
+𝜎2
+𝑚= ln
+
+E2f𝑟𝑚g‚Varf𝑟𝑚g
+
+  2 ln„Ef𝑟𝑚g” (8b)
+Finally, we approximate the random variable 𝑟𝑚 as the log-
+normal random variable e𝑟𝑚, where ln„e𝑟𝑚”is a normal random
+variable following the probability density function (PDF)
+ln„e𝑟𝑚”N„𝜇𝑚𝜎 2
+𝑚” (9)
+
+--- PAGE 4 ---
+4
+C. Maximum Likelihood (ML) Estimator
+Since ln„e𝑟𝑚”has a known PDF after approximation, unlike
+the MMSE estimator in [43], [44], we will exploit the ML
+estimator [37] to formulate an optimization problem according
+to the probability model for RMSL in this section.
+Firstly, we deﬁne that u = »𝑢1𝑢 2 𝑢𝐾…𝑇 , v =
+»𝑣1𝑣 2 𝑣𝐾…𝑇 andP =»𝑃1𝑃 2 𝑃𝐾…𝑇 , where »uv…
+represents the locations of source nodes and P denotes the
+power of source nodes. Assuming »uv…, P , and shadow
+fading factor, 𝜎𝑠, as unknown parameters, the PDF of the
+observed RSS measurement at the 𝑚th sensor node can be
+expressed as follows:
+𝑓„ˆ𝑦𝑚;”= 1√︁
+2𝜋𝜎 2𝑚
+𝑒
+ „ln„ˆ𝑟𝑚” 𝜇𝑚”2
+2𝜎2𝑚  (10)
+where  = »u𝑇v𝑇P𝑇𝜎𝑠…𝑇 , ˆ𝑟𝑚 represents the observed
+RSS measurement, ˆ𝑦𝑚 is the logarithm of ˆ𝑟𝑚 and from (1),
+(7) and (8), we can ﬁnd that 𝜇𝑚 and 𝜎2
+𝑚 are the non-
+linear functions of u, v, P , and 𝜎𝑠. Then, the likelihood
+function of the observation vector of 𝑀 RSS measurements,
+» ˆ𝑟1 ˆ𝑟2  ˆ𝑟𝑀…𝑇 , can be written as
+𝐿„”=
+𝑀Ö
+𝑚=1
+𝑓„ˆ𝑦𝑚;”
+=
+𝑀Ö
+𝑚=1
+1√︁
+2𝜋𝜎 2𝑚
+𝑒
+ „ln„ˆ𝑟𝑚” 𝜇𝑚”2
+2𝜎2𝑚  (11)
+Consequently, the ML estimator based on the approximated
+system model (9) can be formulated by the following non-
+convex optimization problem:
+^𝑴 𝑳= arg min
+
+𝑀∑︁
+𝑚=1
+
+ln„𝜎2
+𝑚”‚„ln„ˆ𝑟𝑚” 𝜇𝑚”2
+𝜎2𝑚
+
+ (12a)
+s.t. 0𝑢𝑘𝑙 (12b)
+0𝑣𝑘𝑤 (12c)
+where  =»u𝑇v𝑇P𝑇𝜎𝑠…𝑇 . 𝜇𝑚 and 𝜎2
+𝑚 are functions of
+𝑢𝑘, 𝑣𝑘, 𝑃𝑘 and 𝜎𝑠, written as
+𝜇𝑚= 𝜒„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠” (13a)
+𝜎2
+𝑚=𝜓„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠” (13b)
+Then, 𝜒„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠”and 𝜓„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠”are given as
+follows:
+𝜒„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠”
+=2 ln„Ef𝑟𝑚g”  1
+2 ln
+
+E2f𝑟𝑚g‚Varf𝑟𝑚g
+
+=2 ln
+ 
+𝛽
+𝐾∑︁
+𝑘=1
+𝑃𝑘𝜔 𝛼
+𝑘
+!
+  1
+2 ln'›
+«
+𝛽2
+ 𝐾∑︁
+𝑘=1
+𝑃𝑘𝜔 𝛼
+𝑘
+! 2
+‚𝛽2„𝛽2  1”
+𝐾∑︁
+𝑘=1
+„𝑃𝑘𝜔 𝛼
+𝑘 ”2“ﬁ
+‹
+
+(14)
+𝜓„𝑢𝑘𝑣𝑘𝑃𝑘𝜎𝑠”
+= ln
+
+E2f𝑟𝑚g‚Varf𝑟𝑚g
+
+  2 ln„Ef𝑟𝑚g”
+= ln'›
+«
+𝛽2
+ 𝐾∑︁
+𝑘=1
+𝑃𝑘𝜔 𝛼
+𝑘
+! 2
+‚𝛽2„𝛽2  1”
+𝐾∑︁
+𝑘=1
+„𝑃𝑘𝜔 𝛼
+𝑘 ”2“ﬁ
+‹
+  2 ln
+ 
+𝛽
+𝐾∑︁
+𝑘=1
+𝑃𝑘𝜔 𝛼
+𝑘
+!
+ (15)
+where 𝜔𝑘 is deﬁned as
+𝜔𝑘 =
+√︁
+„𝑢𝑘 𝑢𝑚”2‚„𝑣𝑘 𝑣𝑚”2 (16)
+In our work, we use Sequential Quadratic Programming (SQP)
+method to solve (12). However, unlike the convex optimization
+problem, where the solution obtained is the global optimal
+solution, the proposed ML estimator is highly non-convex and
+non-linear, which has multiple local optimal solutions. Thus,
+it is difﬁcult to solve. In the section III, we propose a novel
+algorithm to approximate a better local optimal solution to
+(12).
+III. S PARSE DICTIONARY UPDATING ALGORITHM FOR
+MULTI-SOURCE LOCALIZATION
+In this section, we are devoted to obtaining a better local
+optimal solution to the aforementioned optimization problem
+(12). Firstly, the RMSL model in (5) is approximated into a
+compressive sensing model based on common sparsity and
+the sparse recovery problem is solved. Then, the K-means
+method with adaptive dynamic threshold truncation is used
+to obtain a suitable initial feasible point of (12). Next, the
+iterative dictionary updating strategy is introduced. At last,
+the proposed sparse dictionary updating (SDU) algorithm is
+summarized and its computational complexity is given.
+A. The Proposed Sparse Dictionary Updating Algorithm
+Motivated by compressive sensing (CS) theory [54], [55],
+we roughly estimate the locations of source nodes by sparse
+representation [56]. Firstly, let us consider that the region of
+interest (ROI) is discretized into a set of rectangular grids
+G =
+
+g𝑛=„𝑢𝑛𝑣𝑛”𝑇 𝑛 = 1 𝑁
+	
+, where the length and
+width between grid points are 𝑙𝑔𝑟𝑖𝑑 = 𝑙p
+𝑁 1 and 𝑤𝑔𝑟𝑖𝑑 =
+𝑤p
+𝑁 1, respectively. Then, we assume that the source nodes
+are located at the grid points of G and the RSS received at the
+𝑚th sensor node in (5) can be further written as
+𝑟𝑚=
+𝑁∑︁
+𝑛=1
+𝑃𝑛𝑑 𝛼
+𝑚𝑛10
+𝜉𝑚𝑛
+10  𝑚 = 1 2 𝑀 (17)
+where𝜉𝑚𝑛 denotes the shadow fading value of the correspond-
+ing communication link. 𝑃𝑛 is zero when the 𝑛th grid point
+does not carry the source. Otherwise, it is equal to the power
+of the corresponding source, i.e.,
+𝑃𝑛=
+(
+𝑃𝑘 𝑖𝑓 9𝑘t𝑘 =g𝑛
+0 𝑒𝑙𝑠𝑒  (18)
+wheret𝑘 andg𝑛 represent the locations of the source and the
+grid point, respectively. As it is observed, 𝑃𝑛 and 𝜉𝑚𝑛 are
+both unknown in our work. Therefore, we consider merging
+
+--- PAGE 5 ---
+5
+𝑃𝑛 with 𝜉𝑚𝑛 as new equivalent transmitted power of sources,
+i.e., e𝑃𝑚𝑛 =𝑃𝑛10
+𝜉𝑚𝑛
+10 and reformulating (17) as
+𝑟𝑚=
+𝑁∑︁
+𝑛=1
+𝑑 𝛼
+𝑚𝑛 e𝑃𝑚𝑛 𝑚 = 1 2 𝑀 (19)
+Then, the expression above (19) can be rewritten in a matrix
+form as
+𝑟𝑚= 𝚽𝑚 eP𝑚 (20)
+where 𝚽𝑚 =»𝑑 𝛼
+𝑚1 𝑑 𝛼
+𝑚𝑁…and eP𝑚 =»e𝑃𝑚1  e𝑃𝑚𝑁…𝑇 .
+Hence, intractable shadow fading is eliminated by merging
+it into the transmitted power. However, the effect of shadow
+fading on each communication link is different. For this
+reason, eP𝑚 corresponding to each sensor node is different,
+i.e., eP𝑠 ≠ eP𝑡, if a𝑠 ≠ a𝑡 (the location of the sensor node).
+Fortunately, eP1  eP𝑀 are common sparse, that is, for all
+of eP𝑚, the positions of the non-zero elements are the same,
+although their values seem to be different. Therefore, accord-
+ing to this character, the RMSL problem is transformed into
+a sparse recovery problem with the assumption that 𝐾 𝑁
+and can be written as follows:
+min
+s
+k ˆr  𝚽sk2‚𝜆ksk0 (21)
+where ˆr = » ˆ𝑟1  ˆ𝑟𝑀…𝑇 is the observation vector, the
+localization dictionary 𝚽 = »𝚽1  𝚽𝑀…𝑇 and s denotes
+the K-sparse vector encoding the locations of source nodes
+and the power which merges the shadow fading. It is well
+known that such a non-convex problem with 𝑙0-norm is NP-
+hard and sparse recovery algorithms are adopted to reconstruct
+the sparse signals, which approximate 𝑙0-norm by 𝑙1-norm
+[55]. Typically, the optimization problem (21) is relaxed as
+[57]
+min
+s
+k ˆr  𝚽sk2‚𝜆ksk1 (22)
+The above optimization problem (22) can be solved by many
+sparse recovery algorithms, such as Basis Pursuit De-Noising
+(BPDN) algorithm [57], Orthogonal Matching Pursuit (OMP)
+algorithm [58], Bayesian Compressive Sensing (BCS) algo-
+rithm [59], etc. In our work, BCS algorithm is adopted. As
+shown in Fig. 2, ˆs obtained by solving (22) is not necessarily
+K-sparse owing to the fact that the source nodes are almost
+off-grid. Furthermore, the power of source nodes is mainly
+distributed into the nearby grid points. Therefore, we exploit
+the K-means clustering method to obtain the rough locations
+of 𝐾 source nodes.
+To cluster the grid points, we ﬁrstly deﬁne an adaptive
+dynamic threshold
+𝑇ℎ𝑟 =𝑚𝑎𝑥„ˆs” 𝑠𝑡𝑑„ˆs” (23)
+Through the adaptive dynamic threshold truncation, the grid
+points near the source nodes are selected to the most extent and
+the grid points whose power is below threshold are abandoned.
+The advantage of the adaptive dynamic threshold is that when
+the noise level is high, it will lower the threshold against
+noise interference, ensuring more grid points nearby the source
+nodes are reserved in the region of interest (ROI) and on the
+contrary, it will raise the threshold when the noise level is
+low so as to reduce the number of selected grid points weakly
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+ The Normalized Values
+0 20 40 60 80 100 120 140
+ Grid Point Index
+Fig. 2: Sparse signal recovery
+correlated with the source nodes. Fig. 3(a) shows 3-D adaptive
+dynamic threshold truncation.
+Next, the K-means clustering algorithm [60] is considered
+to divide the candidates set D selected through the adaptive
+dynamic threshold truncation into 𝐾 clusters, denoted as Π1,
+Π2, , Π𝐾 . Then, by weighting the grid points in D with
+the averaging rule, the cluster centers are obtained as follows:
+𝑢0
+𝑘 =
+˝
+𝑛2Π𝑘 ˆ𝑠𝑛𝑢𝑛
+˝
+𝑛2Π𝑘 ˆ𝑠𝑛
+ (24a)
+𝑣0
+𝑘 =
+˝
+𝑛2Π𝑘 ˆ𝑠𝑛𝑣𝑛
+˝
+𝑛2Π𝑘 ˆ𝑠𝑛
+ (24b)
+Fig. 3(b) shows a snapshot result of the K-means clustering
+in the case of three source nodes. By (24), cluster centers set
+T =
+n
+𝑢0
+1𝑣 0
+1
+
+ 
+
+𝑢0
+𝐾𝑣 0
+𝐾
+o
+(25)
+is obtained to represent the rough locations of source nodes.
+In the𝑖th iteration, we use the cluster centers obtained above
+as the initial feasible point of solving the proposed non-convex
+optimization problem (12). As we know, the solution, ^ to
+(12) contains the estimated locations of source nodes, i.e.,
+» ^u𝑇 ^v𝑇…𝑇 . Therefore, by solving (12), the estimated locations
+set of source nodes is deﬁned as:
+Q=f„ˆ𝑢1 ˆ𝑣1” „ˆ𝑢𝐾 ˆ𝑣𝐾”g (26)
+Then, we propose an iterative dictionary updating rule to
+update the localization dictionary 𝚽 as follows. In the„𝑖‚1”th
+iteration, the estimated locations of (26) in the 𝑖th iteration
+are added to the grid points set G𝑖 and the grid points
+corresponding to the 𝐾 elements with the smallest values in
+the non-zero elements of ˆs𝑖 are discarded. In this way, G𝑖‚1
+is given by
+G𝑖‚1= G𝑖[ Q𝑖n A𝑖 (27)
+where A𝑖 represents the discarded grid points set. Thus,
+according to the new grid points set, we can update the
+localization dictionary 𝚽 in (22) as 𝚽𝑖‚1= 𝚽  G𝑖‚1.
+
+--- PAGE 6 ---
+6
+(a)
+ the 1st cluster
+ the 2nd cluster
+ the 3rd cluster
+ cluster centers
+ target sources (b)
+Fig. 3: (a) Adaptive dynamic threshold truncation and (b) K-means clustering algorithm.
+In summary, by adding the estimated locations obtained
+to the grid points set G and discarding the grid points with
+the least contribution to the estimation of the source nodes in
+the previous iteration, the proposed sparse dictionary updating
+method realizes the dynamic updating of the localization
+dictionary 𝚽, at the same time, it maintains the number of the
+grid points stable. More importantly, it can efﬁciently approach
+a better local optimal solution to the non-convex ML estimator
+(12).
+B. The Proposed Algorithm Flow and Complexity Analysis
+Based on the above analysis, the proposed sparse dictionary
+updating (SDU) algorithm is summarized in Algorithm 1.
+First, at step (3) and step (4), we obtain a sparse solution
+to (22) and the discarded grid points set A. Then, from
+step (5) to step (8), we obtain the cluster centers set T
+by the adaptive dynamic threshold truncation and K-means
+clustering algorithm. Therefore, we make use of T obtained
+in this iteration, as well as the estimated transmitted power
+P , estimated shadow fading factor 𝜎 obtained in the last
+iteration to construct the initial feasible point of (12) at step
+(9). At step (10), we calculate the optimization solution to
+(12). At step (11) and step (12), we obtain the new P , 𝜎
+and estimated locations set Q from the solution. Finally, when
+𝑖 𝐼, at step (14) and step (15), we update the grid points
+set G and localization dictionary 𝚽 by (27) and return to step
+(3). Otherwise, jump out of the loop, and we obtain the ﬁnal
+estimated locations of the source nodes. From the perspective
+of the algorithm, since the shadow fading factor is regarded
+as an unknown parameter to be estimated, the proposed SDU
+algorithm can realize the localization in an unknown shadow
+fading scenario. Although it seems that we do not deliberately
+estimate the unknown shadow fading factor, it can be obtained
+along with the locations of the source nodes by (12).
+Before analyzing the computational complexity, we ﬁrstly
+assume that the number of elements in the candidates set
+D is 𝐻 and 𝐾  𝐻 𝑀  𝑁. Then, the complexity is
+given as follows. In the sparse signal recovery, we exploit the
+BCS algorithm at step (3), so the cost can be computed as
+𝑂„𝑁 3”. Then, in the K-means clustering, it has a complexity
+of 𝑂„𝐻𝐾”at step (7). Finally, we utilize the Sequential
+Quadratic Programming (SQP) algorithm at step (10), which
+is used to ﬁnd a local optimal solution after a number of
+iterations, 𝐼𝑆𝑄𝑃 . Consequently, the cost can be written as
+𝑂„𝐼𝑆𝑄𝑃𝐾 3”[35]. To sum up, after 𝐼 iterations, the whole
+algorithm has a complexity of 𝑂„𝐼𝑁 3‚𝐼𝐻𝐾 ‚𝐼𝐾 3𝐼𝑆𝑄𝑃”,
+which yields 𝑂„𝑁 3”, i.e., a cubic order of complexity in the
+number of grid points. Thus, the proposed SDU method has
+a lower computational complexity compared with the MMSE
+algorithm, whose complexity is 𝑂„𝐾 3𝑁 3”.
+IV. N UMERICAL SIMULATIONS
+In this section, we are devoted to evaluating the performance
+of the proposed sparse dictionary updating (SDU) algorithm
+for RSS-based multi-source localization (RMSL) by numerical
+simulations and compare it with several localization algorithms
+which are described in Table. I.
+In the simulation setup, a 2000m by 2000m area is consid-
+ered. Sensor nodes and source nodes are randomly distributed
+in the region of interest (ROI), where the number of sensor
+nodes is drawn from »60 140…, and the number of source
+nodes is drawn from »2 6…, respectively. The path-loss expo-
+nent (PLE) 𝛼= 25 is assumed as a priori value as mentioned
+above and the shadow fading factor 𝜎 is drawn from »2 12…
+dB which are typical values for practical channels [47],
+depending on the severity of the shadow fading. Moreover,
+the transmitted power 𝑃𝑘 of source nodes is randomly drawn
+from»2000 4000…mW. Especially, when the distance between
+
+--- PAGE 7 ---
+7
+Algorithm 1: Sparse Dictionary Updating (SDU) Al-
+gorithm
+Input: 𝐾, 𝑁, 𝑀, 𝐼, 𝛼,r
+Output: ˆQ, ^P , ˆ𝜎;
+1 Initialize G0, 𝚽0, 𝜎0, 𝜆= 10 3,P 0=„Pℎ𝑖𝑔ℎ‚P𝑙𝑜𝑤”2,
+𝑖= 1;
+// Iterative calculation
+2 while𝑖 𝐼 do
+// Sparse signal recovery
+3 Calculate ˆs𝑖 by (22);
+4 Obtain A𝑖 from ˆs𝑖;
+// K-means Clustering Method with the
+Adaptive Dynamic Threshold
+Truncation
+5 Calculate𝑇ℎ𝑟 using (23);
+6 Obtain D𝑖 by truncating ˆs𝑖;
+7 Obtain𝐾 clustersΠ1, ,Π𝐾 using K-means clustering;
+8 Obtain cluster centers set T𝑖 using (24) and (25);
+// Solving the optimization problem
+9 Construct the initial feasible point x𝑖
+0 by utilizing T𝑖,
+P𝑖 1, 𝜎𝑖 1;
+10 Calculate ^𝑖 by (12);
+11 ObtainP𝑖, 𝜎𝑖 from ^𝑖;
+12 Obtain Q𝑖 from ^𝑖 by (26);
+// Iteraitve dictionary updating
+13 𝑖=𝑖‚1;
+14 Update G𝑖 by (27);
+15 Obtain 𝚽𝑖 = 𝚽  G𝑖;
+16 return ˆQ= Q𝐼 , ˆP =P𝐼 , ˆ=𝐼 ;
+the 𝑘th source node and the 𝑚th sensor node is less than 1m,
+the RSS of the 𝑘th source node measured at the 𝑚th sensor
+node is set as 𝑃𝑘 [18].
+TABLE I: Localization algorithm
+Algorithm Description
+SDU The proposed algorithm in our work
+SR-ML The proposed algorithm without iterative dictio-
+nary updating strategy in our work
+𝑙1-MMSE The algorithm proposed in [44]
+SR-MMSE The algorithm in [44] with the proposed sparse
+recovery method in our work
+The evaluation metrics are relative root-mean-square error
+(RRMSE) and relative maximum error function (RMEF) [43],
+where the deﬁnitions of RRMSE and RMEF are given as
+follows. RRMSE is deﬁned as
+𝑅𝑅𝑀𝑆𝐸 =
+vut
+1
+S
+1
+𝐽
+1
+𝐾
+𝐽∑︁
+𝑗=1
+𝐾∑︁
+𝑘=1
+ 𝑢𝑗𝑘  ˆ𝑢𝑗𝑘
+ 2‚ 𝑣𝑗𝑘  ˆ𝑣𝑗𝑘
+ 2
+
+(28)
+where S denotes the area of ROI,„𝑢𝑗𝑘𝑣 𝑗𝑘”and„ˆ𝑢𝑗𝑘 ˆ𝑣𝑗𝑘”are
+the location coordinates of source nodes and estimated nodes
+in the 𝑗th realization, respectively. The relative maximum error
+of 𝐾 source nodes for every realization is deﬁned as:
+Δ= max
+𝑘=1𝐾
+√︂
+1
+S
+
+„𝑢𝑘  ˆ𝑢𝑘”2‚„𝑣𝑘  ˆ𝑣𝑘”2
+
+ (29)
+2 3 4 5 6 7 8 9 10
+ (dB)
+0
+0.05
+0.1
+0.15
+0.2
+0.25
+0.3
+0.35 RRMSE
+ proposed SDU
+ SR-ML
+ SR-MMSE
+ l1-MMSE[44]
+Fig. 4: RRMSE of different algorithms versus 𝜎 for the
+locations estimate.
+10-3 10-2 10-1 100
+ d
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+ RMEF
+ proposed SDU, =2
+ proposed SDU, =4
+ proposed SDU, =6
+ proposed SDU, =8
+ proposed SDU, =10
+ l1-MMSE[44], =2
+ l1-MMSE[44], =4
+ l1-MMSE[44], =6
+ l1-MMSE[44], =8
+ l1-MMSE[44], =10
+Fig. 5: RMEF of SDU and𝑙1-MMSE versus𝜎 for the locations
+estimate.
+Thus, RMEF is written as
+RMEF= Pr„Δ¡ d”= 1  FΔ„d” (30)
+indicating the probability that the relative positioning error
+of at least one source node is greater than 𝑑, where 𝐹Δ„d”
+represents the cumulative distribution function (CDF) of Δ.
+The RMEF underlines the inﬂuence of the worst result in
+each localization on the localization performance, while the
+RRMSE represents the average localization result.
+The simulation results are the output of 𝐽 = 5000 random
+trials carried out in MATLAB R2020a and we examine the
+localization performance of different situations presented as
+follows.
+A. Effects of Shadow Fading Strength
+In this simulation, we compare the performance of the pro-
+posed method with other methods in Table. I under different
+shadow fading strength. First, we set 𝑀 = 90,𝑁 = 441,𝐾 = 3
+as ﬁxed parameters.
+
+--- PAGE 8 ---
+8
+Fig. 4 presents the RRMSE results versus the shadow
+fading strength, where shadow fading factor 𝜎 is changed
+from 2 dB to 10 dB at a step size of 2 dB. As the ﬁgure
+shows, the localization accuracy of all algorithms increases
+(the RRMSE decreases) with the decrease of the strength
+of shadow fading. More importantly, the proposed algorithm
+outperforms 𝑙1-MMSE algorithm in [44]. On the other hand,
+the proposed SDU algorithm shows lower positioning error
+compared with SR-ML method, beneﬁting from the iterative
+dictionary updating strategy, particularly when the shadow
+fading strength is low. In addition, it is obviously that the
+localization accuracy of SR-ML algorithm is much higher than
+SR-MMSE algorithm, which indicates that the ML estimator
+outperforms the MMSE estimator for the RMSL problem in
+our work.
+Fig. 5 illustrates the RMEF performance versus the shadow
+fading strength for the proposed SDU method and 𝑙1-MMSE
+method [44]. It is observed from the ﬁgure that the probability
+of relative maximum error Δ for every trial greater than 𝑑
+decreases continually with the decrease of shadow fading
+strength. Particularly for the proposed method, the probability
+of maximum relative positioning error Δ greater than 10%
+is down to 1218% when 𝜎 = 2dB. However, for the 𝑙1-
+MMSE method, the probability reaches 2946% in the same
+situation. Finally, comparing two sets of curves, the proposed
+method can improve considerably the localization performance
+from the ﬁgure that the curve of the proposed method is
+at the bottom left of the other. The RMEF indicates that
+the proposed method will greatly reduce the appearance of
+extreme localization results when shadow fading strength
+increases.
+This simulation emphasizes the superiority of the proposed
+SDU method under different shadow fading strength and
+the proposed method greatly improves the robustness of the
+localization against the obstacles.
+B. Inﬂuences of the Number of Sensors
+Then, beyond question, it is of great signiﬁcance to consider
+the number of deployed sensors in RMSL. To the best of our
+knowledge, the deployment of more sensors will improve the
+localization accuracy to some extent owing to less unknown
+observations [18]. In this simulation, 𝜎 = 4 dB, 𝐾 = 3 and
+𝑁 = 441 are set. In addition, the number of sensors is drawn
+from 60 to 140 at a step size of 20.
+Fig. 6 shows the RRMSE results under different numbers
+of sensors. As can be seen, the RRMSE decreases, as the
+number of sensors increases, which is consistent with our
+perception. At the same time, the performance of the proposed
+SDU approach far exceeds the others. Then, compared with
+SR-ML approach, the proposed SDU approach exhibits higher
+localization accuracy, which highlights the superiority of iter-
+ative dictionary updating rule. Furthermore, since SR-MMSE
+method outperforms 𝑙1-MMSE method, we can conclude that
+the proposed sparse recovery method is more efﬁcient than
+that in [44].
+It is observed from the RMEF performance in the ﬁg. 7
+that as the number of sensors increases, the probability of
+60 70 80 90 100 110 120 130 140
+ Sensor Number
+0.05
+0.06
+0.07
+0.08
+0.09
+0.1
+0.11
+0.12
+0.13 RRMSE
+ proposed SDU
+ SR-ML
+ SR-MMSE
+ l1-MMSE[44]
+Fig. 6: RRMSE of different algorithms versus the number of
+sensors for the locations estimate.
+10-3 10-2 10-1 100
+ d
+0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+0.8
+0.9
+1
+ RMEF
+ proposed SDU, M=60
+ proposed SDU, M=80
+ proposed SDU, M=100
+ proposed SDU, M=120
+ proposed SDU, M=140
+ l1-MMSE[44], M=60
+ l1-MMSE[44], M=80
+ l1-MMSE[44], M=100
+ l1-MMSE[44], M=120
+ l1-MMSE[44], M=140
+Fig. 7: RMEF of SDU and 𝑙1-MMSE versus the number of
+sensors for the locations estimate.
+relative maximum error more than 𝑑 decreases. Especially,
+the probability of relative maximum error more than 10% is
+down to 1007% for the proposed method when the number
+of sensors arrives at 𝑀 = 140, while the probability reaches
+2028% for𝑙1-MMSE method. As a result, the proposed SDU
+method has a better localization performance and robustness
+than 𝑙1-MMSE in [44].
+This simulation explains that the proposed SDU method
+can exploit sensors more efﬁciently to realize more accurate
+localization. On the other hand, with the increase of the
+number of sensors when gradually approaching the maximum
+capacity, the localization performance will improve slowly.
+Thus, in practice, how many sensors are employed to realize
+a tradeoff between cost and performance becomes a major
+problem which should be considered.
+C. Effects of the Number of Sources
+Next, it is also important to investigate the effects of
+the number of sources on localization performance. In this
+
+--- PAGE 9 ---
+9
+2 3 4 5 6
+ Source Number
+0.02
+0.04
+0.06
+0.08
+0.1
+0.12
+0.14
+0.16
+0.18
+0.2
+ RRMSE
+ proposed SDU
+ SR-ML
+ SR-MMSE
+ l1-MMSE[44]
+Fig. 8: RRMSE of different algorithms versus the number of
+sources for the locations estimate.
+simulation, we set 𝜎= 4 dB, 𝑀 = 90 and 𝑁 = 441. Besides,
+the number of sources is drawn from 2 to 6.
+Fig. 8 presents the RRMSE result of all methods under dif-
+ferent numbers of sources. It is observed that the localization
+accuracy decreases with the increase of the number of sources
+for the reason that the RMSL is a multi-extremum optimization
+problem and it brings great difﬁculty to locations estimate.
+More importantly, the proposed SDU method outperforms
+other methods, even the SDU method with 6 sources provides
+less estimate error than 𝑙1-MMSE method with 4 sources.
+Moreover, compared with SR-ML method, the SDU method
+greatly improves the localization accuracy, especially when the
+number of sources is large, which indicates that by iterative
+dictionary updating, the proposed SDU method can adjust the
+initial feasible point dynamically to approximate a better local
+optimal solution of the non-convex optimization.
+This simulation underlines the superiority of the proposed
+approach to update the grid points set and the localization dic-
+tionary, which efﬁciently overcomes the difﬁculty of locations
+estimate caused by the increase of the number of sources.
+D. Impacts of the Number of Iterations
+Finally, we consider the impacts of the number of iterations
+which can be artiﬁcially determined to balance the localization
+accuracy against the time. In this simulation, we set 𝑀 = 120,
+𝑁 = 121 and 𝐾 = 3.
+Fig. 9 shows the RRMSE results of the proposed algorithm
+when the iteration number varies from 1 to 15 at stepsize of 2,
+where shadow fading factors are 2, 4, 6, 8, respectively. As can
+be seen from Fig. 9 that the RRMSE of the proposed method
+decreases when the iteration number increases and gradually
+tends to be stable when the iteration number is sufﬁcient,
+which illustrates that the iteration can improve the accuracy to
+a certain degree. Interestingly, by comparing 4 curves under
+different shadow fading strength, we can see that the RRMSE
+decreases signiﬁcantly when the iteration number  7, and
+ﬂuctuates around a value with a small amplitude when the
+iteration number 7, which indicates that too many iterations
+0 1 3 5 7 9 11 13 15
+ Iteration Number
+0.04
+0.06
+0.08
+0.1
+0.12
+0.14
+0.16
+0.18 RRMSE
+  = 2   = 4   = 6   = 8
+Fig. 9: RRMSE of the proposed algorithm versus the number
+of iterations for the locations estimate under different shadow
+fading.
+will not be of beneﬁt to the improvement of the localization
+performance.
+We can draw a conclusion from this simulation that it will
+no longer continuously improve the localization performance,
+instead, increase the time of algorithm realization when the
+number of iterations is more than some value. Therefore, in
+order to achieve the trade-off between time and accuracy, we
+set the number of iterations to 7 for the proposed method in
+our work.
+V. C ONCLUSION
+In this paper, the multi-source localization problem based on
+received-signal-strength (RSS) measurements under unknown
+log-normal shadow fading is addressed. Modeled by log-
+normal sum distribution, the RSS has an unknown probability
+density function (PDF) and classic estimators are difﬁcult to
+use. We exploit the Fenton-Wilkinson (F-W) method so that
+the log-normal sum is well approximated as a log-normal
+random variable, which can be analyzed with an exact PDF.
+Therefore, the maximum likelihood (ML) estimator is derived
+to formulate the multi-source localization problem. Then, the
+sparse dictionary updating (SDU) based approach is proposed
+to solve the highly non-convex optimization problem. Numer-
+ical simulation results shows that the proposed SDU method
+provides a better localization performance compared with the
+state-of-the-art RMSL algorithm under different conditions,
+and iterative dictionary updating strategy greatly improves the
+accuracy and robustness of localization. Moreover, the pro-
+posed SDU method also has lower computational complexity.
+REFERENCES
+[1] N. Saeed, H. Nam, T. Y . Al-Naffouri, and M. Alouini, “A state-of-the-
+art survey on multidimensional scaling-based localization techniques,”
+IEEE Communications Surveys Tutorials, vol. 21, no. 4, pp. 3565–3583,
+2019.
+[2] Z. Zhi-yuan, R. He, and T. Jie, “A method for optimizing the position
+of passive uhf rﬁd tags,” in 2010 IEEE International Conference on
+RFID-Technology and Applications, 2010, pp. 92–95.
+
+--- PAGE 10 ---
+10
+[3] T. Williamson and N. A. Spencer, “Development and operation of the
+trafﬁc alert and collision avoidance system (tcas),” Proceedings of the
+IEEE, vol. 77, no. 11, pp. 1735–1744, 1989.
+[4] R. Zekavat and R. M. Buehrer, Wireless Positioning Systems: Operation,
+Application, and Comparison , 2019, pp. 3–23.
+[5] D. V . Kishore, D. V . Gowda, Shivashankar, and S. Mehta, “Manet
+topology for disaster management using wireless sensor network,” in
+2016 International Conference on Communication and Signal Process-
+ing (ICCSP), 2016, pp. 0736–0740.
+[6] R. S. Ransing and M. Rajput, “Smart home for elderly care, based on
+wireless sensor network,” in 2015 International Conference on Nascent
+Technologies in the Engineering Field (ICNTE) , 2015, pp. 1–5.
+[7] F. Zafari, A. Gkelias, and K. K. Leung, “A survey of indoor localization
+systems and technologies,” IEEE Communications Surveys Tutorials ,
+vol. 21, no. 3, pp. 2568–2599, 2019.
+[8] R. Vera-Amaro, M. E. R. Angeles, and A. Luviano-Juarez, “Design
+and analysis of wireless sensor networks for animal tracking in large
+monitoring polar regions using phase-type distributions and single sensor
+model,” IEEE Access, vol. 7, pp. 45 911–45 929, 2019.
+[9] N. A. Alsindi, B. Alavi, and K. Pahlavan, “Measurement and modeling
+of ultrawideband toa-based ranging in indoor multipath environments,”
+IEEE Transactions on Vehicular Technology , vol. 58, no. 3, pp. 1046–
+1058, 2009.
+[10] P. Wang and Y . J. Morton, “Multipath estimating delay lock loop for
+lte signal toa estimation in indoor and urban environments,” IEEE
+Transactions on Wireless Communications , vol. 19, no. 8, pp. 5518–
+5530, 2020.
+[11] T. Qiao, Y . Zhang, and H. Liu, “Nonlinear expectation maximization
+estimator for tdoa localization,” IEEE Wireless Communications Letters,
+vol. 3, no. 6, pp. 637–640, 2014.
+[12] W. Meng, L. Xie, and W. Xiao, “Optimal tdoa sensor-pair placement
+with uncertainty in source location,” IEEE Transactions on Vehicular
+Technology, vol. 65, no. 11, pp. 9260–9271, 2016.
+[13] S. Stein Ioushua, O. Yair, D. Cohen, and Y . C. Eldar, “Cascade:
+Compressed carrier and doa estimation,” IEEE Transactions on Signal
+Processing, vol. 65, no. 10, pp. 2645–2658, 2017.
+[14] V . V . Reddy, M. Mubeen, and B. P. Ng, “Reduced-complexity super-
+resolution doa estimation with unknown number of sources,” IEEE
+Signal Processing Letters , vol. 22, no. 6, pp. 772–776, 2015.
+[15] D. Inserra and A. M. Tonello, “A frequency-domain los angle-of-
+arrival estimation approach in multipath channels,” IEEE Transactions
+on Vehicular Technology, vol. 62, no. 6, pp. 2812–2818, 2013.
+[16] H. Steendam, “A 3-d positioning algorithm for aoa-based vlp with an
+aperture-based receiver,” IEEE Journal on Selected Areas in Communi-
+cations, vol. 36, no. 1, pp. 23–33, 2018.
+[17] C. Liu, D. Fang, Z. Yang, H. Jiang, X. Chen, W. Wang, T. Xing, and
+L. Cai, “Rss distribution-based passive localization and its application
+in sensor networks,” IEEE Transactions on Wireless Communications ,
+vol. 15, no. 4, pp. 2883–2895, 2016.
+[18] K. You, W. Guo, T. Peng, Y . Liu, P. Zuo, and W. Wang, “Parametric
+sparse bayesian dictionary learning for multiple sources localization
+with propagation parameters uncertainty,” IEEE Transactions on Signal
+Processing, vol. 68, pp. 4194–4209, 2020.
+[19] S. Abeywickrama, T. Samarasinghe, C. K. Ho, and C. Yuen, “Wireless
+energy beamforming using received signal strength indicator feedback,”
+IEEE Transactions on Signal Processing , vol. 66, no. 1, pp. 224–235,
+2018.
+[20] M. Katwe, P. Ghare, P. K. Sharma, and A. Kothari, “Nlos error mitigation
+in hybrid rss-toa based localization through semi-deﬁnite relaxation,”
+IEEE Communications Letters , pp. 1–1, 2020.
+[21] A. Coluccia and A. Fascista, “On the hybrid toa/rss range estimation in
+wireless sensor networks,” IEEE Transactions on Wireless Communica-
+tions, vol. 17, no. 1, pp. 361–371, 2018.
+[22] A. Catovic and Z. Sahinoglu, “The cramer-rao bounds of hybrid toa/rss
+and tdoa/rss location estimation schemes,” IEEE Communications Let-
+ters, vol. 8, no. 10, pp. 626–628, 2004.
+[23] S. Tomic, M. Beko, and R. Dinis, “3-d target localization in wireless
+sensor networks using rss and aoa measurements,” IEEE Transactions
+on Vehicular Technology, vol. 66, no. 4, pp. 3197–3210, 2017.
+[24] S. Tomic, M. Beko, R. Dinis, and P. Montezuma, “A closed-form solu-
+tion for rss/aoa target localization by spherical coordinates conversion,”
+IEEE Wireless Communications Letters, vol. 5, no. 6, pp. 680–683, 2016.
+[25] S. Xu, “Optimal sensor placement for target localization using hybrid
+rss, aoa and toa measurements,” IEEE Communications Letters, vol. 24,
+no. 9, pp. 1966–1970, 2020.
+[26] J. Wang, J. Chen, and D. Cabric, “Cramer-rao bounds for joint rss/doa-
+based primary-user localization in cognitive radio networks,” IEEE
+Transactions on Wireless Communications , vol. 12, no. 3, pp. 1363–
+1375, 2013.
+[27] K. You, W. Guo, Y . Liu, W. Wang, and Z. Sun, “Grid evolution: Joint
+dictionary learning and sparse bayesian recovery for multiple off-grid
+targets localization,” IEEE Communications Letters, vol. 22, no. 10, pp.
+2068–2071, 2018.
+[28] K. N. R. S. V . Prasad, E. Hossain, and V . K. Bhargava, “Machine
+learning methods for rss-based user positioning in distributed massive
+mimo,” IEEE Transactions on Wireless Communications, vol. 17, no. 12,
+pp. 8402–8417, 2018.
+[29] D. E. Manolakis, “Efﬁcient solution and performance analysis of 3-d
+position estimation by trilateration,” IEEE Transactions on Aerospace
+and Electronic Systems , vol. 32, no. 4, pp. 1239–1248, 1996.
+[30] J. H. Lee and R. M. Buehrer, “Location estimation using differential
+rss with spatially correlated shadowing,” in GLOBECOM 2009 - 2009
+IEEE Global Telecommunications Conference , 2009, pp. 1–6.
+[31] N. Patwari, A. O. Hero, M. Perkins, N. S. Correal, and R. J. O’Dea,
+“Relative location estimation in wireless sensor networks,” IEEE Trans-
+actions on Signal Processing , vol. 51, no. 8, pp. 2137–2148, 2003.
+[32] S. Tomic, M. Beko, R. Dinis, and V . Lipovac, “Rss-based localization
+in wireless sensor networks using socp relaxation,” in 2013 IEEE 14th
+Workshop on Signal Processing Advances in Wireless Communications
+(SPAWC), 2013, pp. 749–753.
+[33] S. Tomic, M. Beko, and R. Dinis, “Rss-based localization in wireless
+sensor networks using convex relaxation: Noncooperative and cooper-
+ative schemes,” IEEE Transactions on Vehicular Technology , vol. 64,
+no. 5, pp. 2037–2050, 2015.
+[34] R. M. Vagheﬁ, M. R. Gholami, R. M. Buehrer, and E. G. Strom,
+“Cooperative received signal strength-based sensor localization with
+unknown transmit powers,” IEEE Transactions on Signal Processing ,
+vol. 61, no. 6, pp. 1389–1403, 2013.
+[35] M. R. Gholami, R. M. Vagheﬁ, and E. G. Str ¨om, “Rss-based sensor
+localization in the presence of unknown channel parameters,” IEEE
+Transactions on Signal Processing, vol. 61, no. 15, pp. 3752–3759, 2013.
+[36] R. Sari and H. Zayyani, “Rss localization using unknown statistical path
+loss exponent model,” IEEE Communications Letters, vol. 22, no. 9, pp.
+1830–1833, 2018.
+[37] Xiaohong Sheng and Yu-Hen Hu, “Maximum likelihood multiple-source
+localization using acoustic energy measurements with wireless sensor
+networks,” IEEE Transactions on Signal Processing , vol. 53, no. 1, pp.
+44–53, 2005.
+[38] X. Sheng, Y . . Hu, and Parameswaran Ramanathan, “Distributed particle
+ﬁlter with gmm approximation for multiple targets localization and
+tracking in wireless sensor network,” in IPSN 2005. Fourth International
+Symposium on Information Processing in Sensor Networks, 2005. , 2005,
+pp. 181–188.
+[39] V . Cevher, M. F. Duarte, and R. G. Baraniuk, “Distributed target local-
+ization via spatial sparsity,” in 2008 16th European Signal Processing
+Conference, 2008, pp. 1–5.
+[40] S. B ¨uy¨ukc ¸orak, G. K. Kurt, and A. Yongac ¸o˘glu, “Rss based localization
+by using lognormal mixture shadowing model,” in 2017 24th Interna-
+tional Conference on Telecommunications (ICT) , 2017, pp. 1–5.
+[41] C. C. Heyde, “On a property of the lognormal distribution,” Journal of
+the Royal Statistical Society: Series B (Methodological) , vol. 25, no. 2,
+pp. 392–393, 1963.
+[42] L. Fenton, “The sum of log-normal probability distributions in scatter
+transmission systems,” IRE Transactions on Communications Systems ,
+vol. 8, no. 1, pp. 57–67, 1960.
+[43] E. Zandi and R. Mathar, “Rss-based positioning of multiple co-channel
+targets with unknown transmit power in a log-normal shadowing sce-
+nario,” in 2018 6th IEEE International Conference on Wireless for Space
+and Extreme Environments (WiSEE), 2018, pp. 113–118.
+[44] ——, “Multi-node rss-based localization with the aid of compressed
+sensing: An l1-localization approach,” in WSA 2019; 23rd International
+ITG Workshop on Smart Antennas , 2019, pp. 1–8.
+[45] Huaping Liu, “Error performance of a pulse amplitude and position
+modulated ultra-wideband system over lognormal fading channels,”
+IEEE Communications Letters , vol. 7, no. 11, pp. 531–533, 2003.
+[46] N. C. Beaulieu and Qiong Xie, “An optimal lognormal approximation
+to lognormal sum distributions,” IEEE Transactions on Vehicular Tech-
+nology, vol. 53, no. 2, pp. 479–489, 2004.
+[47] N. C. Beaulieu, A. A. Abu-Dayya, and P. J. McLane, “Estimating the
+distribution of a sum of independent lognormal random variables,” IEEE
+Transactions on Communications , vol. 43, no. 12, pp. 2869–, 1995.
+
+--- PAGE 11 ---
+11
+[48] S. C. Schwartz and Y . S. Yeh, “On the distribution function and moments
+of power sums with log-normal components,” The Bell System Technical
+Journal, vol. 61, no. 7, pp. 1441–1462, 1982.
+[49] D. Schleher, “Generalized gram-charlier series with application to the
+sum of log-normal variates (corresp.),” IEEE Transactions on Informa-
+tion Theory, vol. 23, no. 2, pp. 275–280, 1977.
+[50] F. Bandiera, A. Coluccia, and G. Ricci, “A cognitive algorithm for
+received signal strength based localization,” IEEE Transactions on
+Signal Processing, vol. 63, no. 7, pp. 1726–1736, 2015.
+[51] A. J. Weiss, “On the accuracy of a cellular location system based on rss
+measurements,” IEEE Transactions on Vehicular Technology , vol. 52,
+no. 6, pp. 1508–1518, 2003.
+[52] X. Li, “Collaborative localization with received-signal strength in wire-
+less sensor networks,” IEEE Transactions on Vehicular Technology ,
+vol. 56, no. 6, pp. 3807–3817, 2007.
+[53] N. B. Mehta, J. Wu, A. F. Molisch, and J. Zhang, “Approximating a sum
+of random variables with a lognormal,” IEEE Transactions on Wireless
+Communications, vol. 6, no. 7, pp. 2690–2699, 2007.
+[54] R. G. Baraniuk, “Compressive sensing [lecture notes],” IEEE Signal
+Processing Magazine, vol. 24, no. 4, pp. 118–121, 2007.
+[55] D. Donoho, “Compressed sensing,” IEEE Transactions on Information
+Theory, vol. 52, no. 4, pp. 1289–1306, 2006.
+[56] Z. Zhang, Y . Xu, J. Yang, X. Li, and D. Zhang, “A survey of sparse
+representation: Algorithms and applications,” IEEE Access , vol. 3, pp.
+490–530, 2015.
+[57] M. A. T. Figueiredo, R. D. Nowak, and S. J. Wright, “Gradient projection
+for sparse reconstruction: Application to compressed sensing and other
+inverse problems,”IEEE Journal of Selected Topics in Signal Processing,
+vol. 1, no. 4, pp. 586–597, 2007.
+[58] Y . Pati, R. Rezaiifar, and P. Krishnaprasad, “Orthogonal matching
+pursuit: recursive function approximation with applications to wavelet
+decomposition,” inProceedings of 27th Asilomar Conference on Signals,
+Systems and Computers , 1993, pp. 40–44 vol.1.
+[59] S. Ji, Y . Xue, and L. Carin, “Bayesian compressive sensing,” IEEE
+Transactions on Signal Processing, vol. 56, no. 6, pp. 2346–2356, 2008.
+[60] J. A. H. A. Wong, “Algorithm as 136: A k-means clustering algorithm,”
+Journal of the Royal Statistical Society , vol. 28, no. 1, pp. 100–108,
+1979.

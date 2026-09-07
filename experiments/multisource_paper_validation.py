@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import replace
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import sys
@@ -38,6 +38,7 @@ from src.multisource import (
     sample_scene_latents,
     scene_from_latents,
 )
+from src.research import json_safe, provenance, snapshot_sources, write_json
 
 PAPER_URL = "https://arxiv.org/abs/2110.10435"
 BASE_SEED = 611_035
@@ -111,8 +112,8 @@ def _one_scene_trial(
 
         errors = matched_position_errors(scene.sources, est.positions)
         rows[name] = {
-            "valid_run": True,
-            "status": "ok",
+            "valid_run": bool(est.converged),
+            "status": "ok" if est.converged else "ml_failure",
             "sparse_failure_reason": "",
             "rrmse": relative_rmse(errors, cfg),
             "rmse_m": float(np.sqrt(np.mean(errors**2))),
@@ -196,6 +197,10 @@ def _summary(records: list[dict]) -> list[dict]:
                 np.mean([r.get("status") in {"sparse_threshold_failure", "sparse_candidate_failure"} for r in rr])
             ) if n_total else float("nan"),
             "mean_rrmse": float(np.mean(vals)) if n_valid else float("nan"),
+            "ensemble_rrmse": float(np.sqrt(np.mean(vals**2))) if n_valid else float("nan"),
+            "ensemble_rmse_m": float(np.sqrt(np.mean(rmse**2))) if n_valid else float("nan"),
+            "ml_failure_rate": float(np.mean([r.get("status") == "ml_failure" for r in rr])),
+            "error_population": "successful trials only; failures remain in rate denominator",
             "median_rrmse": float(np.median(vals)) if n_valid else float("nan"),
             "mean_rmse_m": float(np.mean(rmse)) if n_valid else float("nan"),
             "p90_rmse_m": float(np.percentile(rmse, 90)) if n_valid else float("nan"),
@@ -208,40 +213,49 @@ def _summary(records: list[dict]) -> list[dict]:
 
 def _method_series(summary: list[dict], sweep: str, method: str) -> tuple[np.ndarray, np.ndarray]:
     rows = sorted([r for r in summary if r["sweep"] == sweep and r["method"] == method], key=lambda x: x["value"])
-    return np.asarray([r["value"] for r in rows], float), np.asarray([r["mean_rrmse"] for r in rows], float)
+    return np.asarray([r["value"] for r in rows], float), np.asarray([r["ensemble_rrmse"] for r in rows], float)
 
 
 def _trend(summary: list[dict], sweep: str, expected: str) -> dict:
     x, y = _method_series(summary, sweep, "sdu")
     keep = np.isfinite(x) & np.isfinite(y)
-    if int(keep.sum()) >= 2:
+    if int(keep.sum()) >= 2 and np.ptp(x[keep]) > 0 and np.ptp(y[keep]) > 0:
         rho, p = spearmanr(x[keep], y[keep])
         ok = bool(rho > 0) if expected == "increase" else bool(rho < 0)
     else:
-        rho, p, ok = float("nan"), float("nan"), False
+        rho, p, ok = float("nan"), float("nan"), None
     return {
         "sweep": sweep,
         "expected": expected,
         "spearman_rho": float(rho),
-        "p_value": float(p),
+        "p_value": None,
         "observed_direction_matches_expected": ok,
-        "interpretation": "descriptive trend check; statistical evidence depends on trial count",
+        "interpretation": "descriptive rank correlation of paired setting summaries, not an inferential test",
     }
 
 
-def _sdu_vs_srml(summary: list[dict], sweep: str) -> dict:
-    by = {(r["value"], r["method"]): r for r in summary if r["sweep"] == sweep}
-    values = sorted({r["value"] for r in summary if r["sweep"] == sweep})
+def _sdu_vs_srml(records: list[dict], sweep: str) -> dict:
+    rows = [r for r in records if r["sweep"] == sweep]
+    by = {(r["value"], r["trial"], r["method"]): r for r in rows}
+    values = sorted({r["value"] for r in rows})
     improvements = []
+    n_pairs = 0
     for v in values:
-        a = by[(v, "sr_ml")]["mean_rrmse"]
-        b = by[(v, "sdu")]["mean_rrmse"]
-        if np.isfinite(a) and np.isfinite(b):
-            improvements.append(a - b)
+        pairs = [(by[(v, t, "sr_ml")], by[(v, t, "sdu")])
+                 for t in sorted({r["trial"] for r in rows})
+                 if (v, t, "sr_ml") in by and (v, t, "sdu") in by]
+        pairs = [(a, b) for a, b in pairs if a.get("valid_run", True) and b.get("valid_run", True)
+                 and np.isfinite(a["rrmse"]) and np.isfinite(b["rrmse"])]
+        n_pairs += len(pairs)
+        if pairs:
+            improvements.append(float(np.sqrt(np.mean([a["rrmse"]**2 for a, b in pairs]))
+                                      - np.sqrt(np.mean([b["rrmse"]**2 for a, b in pairs]))))
     return {
         "sweep": sweep,
         "n_comparable_settings": len(improvements),
-        "mean_rrmse_improvement_srml_minus_sdu": float(np.mean(improvements)) if improvements else float("nan"),
+        "n_common_successful_pairs": n_pairs,
+        "mean_ensemble_rrmse_improvement_srml_minus_sdu": float(np.mean(improvements)) if improvements else float("nan"),
+        "population": "common successful trials within each setting; conditional comparison",
         "sdu_better_on_fraction_of_settings": float(np.mean(np.asarray(improvements) > 0)) if improvements else float("nan"),
     }
 
@@ -285,7 +299,7 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         return
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
-        w.writeheader(); w.writerows(rows)
+        w.writeheader(); w.writerows(json_safe(rows))
 
 
 def run(
@@ -362,12 +376,14 @@ def run(
         _trend(summary, "n_sensors", "decrease"),
         _trend(summary, "n_sources", "increase"),
         *[_trend(summary, f"sdu_iterations_sigma{sigma}", "decrease") for sigma in (2, 4, 6, 8)],
-        _sdu_vs_srml(summary, "shadow_sigma_db"),
-        _sdu_vs_srml(summary, "n_sensors"),
-        _sdu_vs_srml(summary, "n_sources"),
+        _sdu_vs_srml(records, "shadow_sigma_db"),
+        _sdu_vs_srml(records, "n_sensors"),
+        _sdu_vs_srml(records, "n_sources"),
     ]
     return {
         "meta": {
+            "provenance": provenance(ROOT),
+            "base_config": asdict(base),
             "paper": "Chu et al., RSS-based Multiple Sources Localization with Unknown Log-normal Shadow Fading",
             "paper_url": PAPER_URL,
             "trials_per_setting": trials,
@@ -424,6 +440,12 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=ROOT / "results" / "multisource_paper")
     args = ap.parse_args()
     trials = args.trials if args.trials is not None else (1 if args.quick else 30)
+    if trials <= 0:
+        raise ValueError("trials must be positive")
+    if args.out_dir.exists() and any(args.out_dir.iterdir()):
+        raise ValueError("choose an empty output directory to preserve previous results")
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    source_info = snapshot_sources(ROOT, args.out_dir)
     result = run(
         trials,
         quick=args.quick,
@@ -431,16 +453,16 @@ def main() -> None:
         candidate_selection=args.candidate_selection,
         ml_bounds_mode=args.ml_bounds_mode,
     )
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    (args.out_dir / "multisource_paper_validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    result["meta"]["provenance"] = source_info
+    write_json(args.out_dir / "multisource_paper_validation.json", result)
     _write_csv(args.out_dir / "multisource_paper_summary.csv", result["summary"])
     _write_csv(args.out_dir / "multisource_paper_records.csv", result["records"])
-    print(json.dumps({
+    print(json.dumps(json_safe({
         "meta": result["meta"],
         "summary": result["summary"],
         "paper_alignment_checks": result["paper_alignment_checks"],
         "pairing_checks": result["pairing_checks"],
-    }, indent=2))
+    }), indent=2, allow_nan=False))
     print(f"Wrote paper-validation study to {args.out_dir}")
 
 

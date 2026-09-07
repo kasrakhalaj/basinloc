@@ -42,6 +42,16 @@ def _kmeans(points: np.ndarray, k: int, seed: int | None, n_init: int = 10) -> t
         labels = np.zeros(len(points), dtype=int)
         for _ in range(100):
             labels = np.argmin(np.sum((points[:, None] - centers[None, :]) ** 2, axis=2), axis=1)
+            # Repair empty groups by moving a farthest point from a non-singleton
+            # group. Never return an empty group to start selection.
+            counts = np.bincount(labels, minlength=k)
+            for cid in np.flatnonzero(counts == 0):
+                eligible = np.flatnonzero(counts[labels] > 1)
+                residual = np.sum((points[eligible] - centers[labels[eligible]]) ** 2, axis=1)
+                index = eligible[np.argmax(residual)]
+                counts[labels[index]] -= 1
+                labels[index] = cid
+                counts[cid] += 1
             new = centers.copy()
             for cid in range(k):
                 members = points[labels == cid]
@@ -62,10 +72,14 @@ def cluster_candidates(points: np.ndarray, k: int = 3, seed: int | None = None) 
     points = np.atleast_2d(np.asarray(points, dtype=float))
     if points.ndim != 2 or points.shape[1] != 2:
         raise ValueError(f"points must have shape (n,2), got {points.shape}")
-    if not 2 <= k < len(points):
-        raise ValueError("k must satisfy 2 <= k < number of points")
+    if not np.all(np.isfinite(points)):
+        raise ValueError("points must be finite")
+    if not isinstance(k, (int, np.integer)) or not 2 <= k <= len(points):
+        raise ValueError("k must satisfy 2 <= k <= number of points")
+    if len(np.unique(points, axis=0)) < k:
+        raise ValueError("at least k distinct points are required")
     labels, centroids = _kmeans(points, k, seed)
-    return ClusterResult(labels, centroids, k, _silhouette(points, labels, k))
+    return ClusterResult(labels, centroids, k, _silhouette(points, labels, k) if k < len(points) else None)
 
 
 def select_best_cluster_members(points: np.ndarray, costs: np.ndarray, clusters: ClusterResult) -> np.ndarray:
@@ -74,6 +88,8 @@ def select_best_cluster_members(points: np.ndarray, costs: np.ndarray, clusters:
     costs = np.asarray(costs, dtype=float).reshape(-1)
     if len(points) != len(costs) or len(points) != len(clusters.labels):
         raise ValueError("points, costs and labels must have equal length")
+    if not np.all(np.isfinite(points)) or not np.all(np.isfinite(costs)):
+        raise ValueError("points and costs must be finite")
     chosen: list[int] = []
     for cid in range(clusters.k):
         members = np.flatnonzero(clusters.labels == cid)

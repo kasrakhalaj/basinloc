@@ -4,8 +4,8 @@ The CRLB is the benchmark this project validates the IPOPT solver against: for a
 unbiased estimator, ``cov(p_hat) >= inv(FIM)``, so ``sqrt(trace(inv(FIM)))`` is a
 floor on achievable position RMSE. An efficient estimator approaches it
 asymptotically; a solver landing far *above* it is leaving information on the table,
-and one landing far *below* it signals a bug (typically an accidentally-informative
-initial guess, or noise that is not what the FIM assumes).
+and a biased or boundary-constrained estimator may fall below it without a bug.
+RMSE divided by this benchmark is not, by itself, statistical efficiency.
 
 Two families of bound are implemented, and the distinction matters:
 
@@ -17,7 +17,7 @@ into resolving position::
 
 **Augmented FIM** (jointly estimated nuisance parameters). Once the nuisance parameters are
 *jointly estimated*, some information is spent resolving them, so the correct
-position bound is strictly larger. Build the FIM over the full parameter vector,
+position covariance bound cannot decrease in positive-semidefinite order. Build the FIM over the full parameter vector,
 invert the **full** matrix, then read off the position sub-block::
 
     FIM_full(theta) = sum_i (1/sigma^2) * grad_theta(h_i) @ grad_theta(h_i).T
@@ -28,7 +28,7 @@ quantity - it would reproduce the position-only bound and silently understate th
 uncertainty. The Schur complement makes the relationship explicit: the position block
 of the full inverse is ``inv(F_pp - F_pn @ inv(F_nn) @ F_np)``, and the subtracted
 term is the information lost to the nuisance parameters. ``tests/`` asserts the
-resulting covariance is elementwise ``>=`` the naive position-only one.
+resulting covariance difference is positive semidefinite, not elementwise positive.
 """
 
 from __future__ import annotations
@@ -37,11 +37,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .propagation import D0_M
+from .propagation import D0_M, MIN_DIST_M, RssiParams
 
-#: FIM condition numbers above this are treated as numerically singular. At 1e12 a
-#: float64 inverse has lost roughly all significant digits, so the resulting
-#: covariance would be noise dressed up as a bound.
+#: Conservative numerical reliability cutoff, not a proof of non-identifiability.
 DEFAULT_COND_LIMIT = 1e12
 
 
@@ -49,8 +47,7 @@ class SingularFIMError(RuntimeError):
     """Raised when the Fisher Information Matrix is (near-)singular.
 
     This is a *geometry* diagnostic, not a numerical nuisance. It fires when the
-    anchor layout cannot identify the parameters at all: fewer than 3 anchors,
-    near-collinear anchors (position along the line of anchors is unconstrained), or
+    Jacobian lacks local rank or the information is numerically ill-conditioned, or
     a nuisance parameter whose effect on the measurements is indistinguishable from a
     shift in position. Raising loudly beats letting ``inv()`` return garbage or NaN
     that then propagates into a meaningless "bound".
@@ -89,6 +86,8 @@ class CrlbResult:
     param_names: tuple[str, ...]
     condition_number: float
     full_cov: np.ndarray
+    benchmark_kind: str = "classical_unbiased_covariance"
+    fim_reference_sigma_db: float | None = None
 
     @property
     def std_bounds_m(self) -> np.ndarray:
@@ -135,6 +134,12 @@ def _invert_fim(
             "coincident with an anchor or non-finite inputs"
         )
 
+    if not np.isfinite(cond_limit) or cond_limit <= 1:
+        raise ValueError("cond_limit must be finite and greater than one")
+    if fim.shape != (len(param_names), len(param_names)) or not np.allclose(fim, fim.T):
+        raise ValueError("FIM must be symmetric and match param_names")
+    if np.min(np.linalg.eigvalsh(fim)) <= 0:
+        raise SingularFIMError("FIM must be positive definite")
     # A raw augmented-FIM condition number is meaningless when coordinates use
     # different units (metres, dBm and a dimensionless beta). East and North,
     # however, share one physical unit, and their relative information is precisely
@@ -205,57 +210,12 @@ def constrained_crlb(
     active: tuple[str, ...] = (),
     cond_limit: float = DEFAULT_COND_LIMIT,
 ) -> CrlbResult:
-    """Active-set local equality-constrained benchmark for pinned box coordinates.
+    """Local equality-constrained benchmark after fixing named nuisance coordinates.
 
-    This is not presented as the formal CRLB of the original inequality-constrained
-    estimator, whose boundary distribution is nonregular. It is the local benchmark
-    obtained after treating the observed active set as equality constraints.
-
-    When a nuisance parameter is estimated at a *bound* rather than in the interior,
-    the ordinary CRLB is the wrong reference. Gorman & Hero (1990) show the constrained
-    bound coincides with the unconstrained one only at **regular** points, meaning
-    points where no constraint is active. Stoica & Ng (1998) give the form implemented
-    here::
-
-        CCRB = U (U^T F U)^-1 U^T,     U spanning null(dg/dtheta), U^T U = I
-
-    For a box constraint the active constraint is simply ``theta_j = c``, whose gradient
-    is the unit vector ``e_j``. Its null space is every coordinate *except* ``j``, so
-    ``U`` is the identity with column ``j`` deleted and the whole expression collapses
-    to something with a clean reading:
-
-        **delete the pinned rows and columns from the FIM, invert what remains, and
-        embed the result back with zeros in the pinned positions.**
-
-    The interpretation matters more than the algebra. Pinning a parameter at a bound is
-    informationally identical to *knowing* it. So for a joint-bias model with ``b`` active at 0 this
-    returns exactly the position-only bound, not the augmented one - the constraint has
-    handed back precisely the information that augmentation spent.
-
-    That resolves the corresponding boundary-effect paradox in a joint-bias sweep: the
-    measured RMSE sits *below* its augmented bound whenever ``b`` pins, which looks like
-    a violated bound and is not one. The augmented bound was simply the wrong reference
-    for those trials.
-
-    Two cautions, both real:
-
-    - The estimator is biased at an active bound (the constraint truncates it on one
-      side), and this bound - like the ordinary CRLB - is a statement about unbiased
-      estimators. Somekh-Baruch et al. (2018) go further: over a compact constrained set
-      *no* unbiased estimator exists at all. Treat the result as a **local benchmark,
-      not a guaranteed floor**, and see docs/LITERATURE.md for the Lehmann-unbiased
-      alternative.
-    - Real runs mix pinned and interior trials, so neither this benchmark nor the augmented
-      one describes the ensemble on its own; the honest reference is a mixture weighted
-      by the pinning rate (see :func:`mixture_bound`).
-
-    Parameters
-    ----------
-    fim:
-        The full FIM over ``param_names``, position first.
-    active:
-        Names of parameters pinned at a bound. Empty reproduces the ordinary bound
-        exactly, which :func:`tests` assert.
+    Computes U (U.T F U)^-1 U.T. A selected inequality-active coordinate is not
+    actually known, so this is NOT a formal bound for the original estimator or
+    for trials selected by an observed active set. No mixture theorem is implied.
+    Position coordinates remain free in this utility.
     """
     fim = np.atleast_2d(np.asarray(fim, dtype=float))
     unknown = [a for a in active if a not in param_names]
@@ -289,26 +249,18 @@ def constrained_crlb(
         param_names=param_names,
         condition_number=cond,
         full_cov=full_cov,
+        benchmark_kind="local_equality_constrained",
     )
 
 
 def mixture_bound(bound_free_m: float, bound_pinned_m: float, pinned_frac: float) -> float:
-    """RMS-combine the interior and active-constraint bounds by pinning rate.
+    """Heuristic RMS interpolation of two benchmarks, NOT a CRLB theorem.
 
-    Self & Liang (1987) show that when the true parameter lies on a boundary the MLE's
-    limiting law is the projection of a Gaussian onto the feasible set: an atom of
-    probability mass *at* the boundary plus a truncated continuous part. An ensemble of
-    trials therefore samples two different regimes, and neither single bound describes
-    it. Combining them in mean-square, weighted by the observed pinning fraction, is the
-    matching reference::
-
-        bound_mix^2 = f * bound_pinned^2 + (1 - f) * bound_free^2
-
-    This is an approximation, not a theorem: it assumes the two regimes are separable
-    and each attains its own bound. It is stated here so the sweep has a falsifiable
-    prediction to test rather than an unexplained residual, and it should be reported
-    as such.
+    A measured pinning fraction does not determine the conditional covariance in
+    each regime. This quantity must not be used as a guaranteed inequality bound.
     """
+    if not np.all(np.isfinite([bound_free_m, bound_pinned_m])) or min(bound_free_m, bound_pinned_m) < 0:
+        raise ValueError("benchmark magnitudes must be finite and non-negative")
     if not 0.0 <= pinned_frac <= 1.0:
         raise ValueError(f"pinned_frac must lie in [0, 1], got {pinned_frac}")
     return float(np.sqrt(
@@ -324,11 +276,13 @@ def _distances(p: np.ndarray, anchors: np.ndarray) -> tuple[np.ndarray, np.ndarr
     anchors = np.atleast_2d(np.asarray(anchors, dtype=float))
     if anchors.ndim != 2 or anchors.shape[1] != 2:
         raise ValueError(f"anchors must have shape (N, 2), got {anchors.shape}")
+    if not len(anchors) or not np.all(np.isfinite(p)) or not np.all(np.isfinite(anchors)):
+        raise ValueError("position and non-empty anchors must be finite")
 
     deltas = p[None, :] - anchors  # (x - x_i, y - y_i)
     dists = np.linalg.norm(deltas, axis=1)
 
-    if np.any(dists <= 0.0):
+    if np.any(dists <= MIN_DIST_M):
         raise SingularFIMError(
             "target position coincides with an anchor; the measurement gradient is "
             "undefined there (zero range) so the FIM cannot be formed"
@@ -355,8 +309,9 @@ def rssi_fim_position(
     Note the bound is independent of ``P0``: a constant offset shifts every
     measurement equally and carries no positional information.
     """
-    if sigma_db <= 0.0:
-        raise ValueError(f"sigma_db must be positive, got {sigma_db}")
+    RssiParams(beta=beta, sigma_db=sigma_db)
+    if sigma_db == 0.0:
+        raise ValueError("FIM is undefined at zero noise; use sigma_db=1 for geometry information")
 
     deltas, dists = _distances(p, anchors)
     c = -10.0 * beta / np.log(10.0)
@@ -381,8 +336,9 @@ def rssi_fim_augmented(
     Parameter order is ``(x, y, P0, beta)``, position first, so the position
     sub-block of the inverse is the top-left 2x2.
     """
-    if sigma_db <= 0.0:
-        raise ValueError(f"sigma_db must be positive, got {sigma_db}")
+    RssiParams(beta=beta, sigma_db=sigma_db, d0_m=d0_m)
+    if sigma_db == 0.0:
+        raise ValueError("FIM is undefined at zero noise; use sigma_db=1 for geometry information")
 
     deltas, dists = _distances(p, anchors)
     c = -10.0 * beta / np.log(10.0)
@@ -413,6 +369,22 @@ def rssi_crlb(
         sub-block of its full inverse - a *larger* bound, since information is spent
         estimating the nuisance parameters.
     """
+    RssiParams(beta=beta, sigma_db=sigma_db, d0_m=d0_m)
+    if sigma_db == 0.0:
+        reference = rssi_crlb(p, anchors, 1.0, beta, joint_p0_beta, d0_m, cond_limit)
+        dim = 4 if joint_p0_beta else 2
+        names = ("x", "y", "p0", "beta") if joint_p0_beta else ("x", "y")
+        return CrlbResult(
+            position_cov=np.zeros((2, 2)),
+            rmse_bound_m=0.0,
+            fim=reference.fim,
+            param_names=names,
+            condition_number=reference.condition_number,
+            full_cov=np.zeros((dim, dim)),
+            benchmark_kind="zero_noise_limit",
+            fim_reference_sigma_db=1.0,
+        )
+
     if joint_p0_beta:
         fim = rssi_fim_augmented(p, anchors, sigma_db, beta, d0_m)
         names = ("x", "y", "p0", "beta")
@@ -440,7 +412,7 @@ def range_fim_position(
     The gradient rows are unit bearing vectors, so this FIM is a pure geometry
     quantity: it depends on the *directions* to the anchors, not the distances.
     """
-    if sigma_d_m <= 0.0:
+    if sigma_d_m <= 0.0 or not np.isfinite(sigma_d_m):
         raise ValueError(f"sigma_d_m must be positive, got {sigma_d_m}")
 
     deltas, dists = _distances(p, anchors)
@@ -458,7 +430,7 @@ def range_fim_augmented(
     Adds the bias column ``dh_i/db = 1`` (constant, since ``h_i = d_i(p) + b``).
     Parameter order is ``(x, y, b)``, position first.
     """
-    if sigma_d_m <= 0.0:
+    if sigma_d_m <= 0.0 or not np.isfinite(sigma_d_m):
         raise ValueError(f"sigma_d_m must be positive, got {sigma_d_m}")
 
     deltas, dists = _distances(p, anchors)

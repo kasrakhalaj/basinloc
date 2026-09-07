@@ -1,0 +1,53 @@
+\documentclass[8pt]{standalone}
+
+\usepackage[usenames,dvipsnames]{color,xcolor}
+\usepackage{amsmath,amsthm}
+
+\usepackage{tikz}
+\usetikzlibrary{calc,shapes}
+\usetikzlibrary{arrows,decorations.pathreplacing,patterns,decorations.text}
+\usetikzlibrary{mindmap,backgrounds,shadows,positioning}
+\usepackage{pifont}
+
+
+\begin{document}
+
+\begin{tikzpicture}
+
+\def \diss {1}
+\def \xsh {5}
+
+\draw [fill=black](0,{\diss*(0)})circle(.5mm) node[left] {$\lambda_{g}^{7}$};
+\draw [fill=black](0,{\diss*(1)})circle(.5mm) node[left] {$\lambda_{g}^{6}$};
+\draw [fill=black](0,{\diss*(2)})circle(.5mm) node[left] {$\lambda_{g}^{5}$};
+\draw [fill=black](0,{\diss*(3)})circle(.5mm) node[left] {$\lambda_{g}^{4}$};
+\draw [fill=black](0,{\diss*(4)})circle(.5mm) node[left] {$\lambda_{g}^{3}$};
+\draw [fill=black](0,{\diss*(5)})circle(.5mm) node[left] {$\lambda_{g}^{2}$};
+\draw [fill=black](0,{\diss*(6)})circle(.5mm) node[left] {$\lambda_{g}^{1}$};
+
+\draw [fill=black](\xsh,{\diss*(0)})circle(.5mm) node[right] {$\lambda_{g}^{7}$};	
+\draw [fill=black](\xsh,{\diss*(1)})circle(.5mm) node[right] {$\lambda_{g}^{6}$};	
+\draw [fill=black](\xsh,{\diss*(2)})circle(.5mm) node[right] {$\lambda_{g}^{5}$};	
+\draw [fill=black](\xsh,{\diss*(3)})circle(.5mm) node[right] {$\lambda_{g}^{4}$};	
+\draw [fill=black](\xsh,{\diss*(4)})circle(.5mm) node[right] {$\lambda_{g}^{3}$};	
+\draw [fill=black](\xsh,{\diss*(5)})circle(.5mm) node[right] {$\lambda_{g}^{2}$};	
+\draw [fill=black](\xsh,{\diss*(6)})circle(.5mm) node[right] {$\lambda_{g}^{1}$};	
+
+\draw [-latex] (0,{\diss*(6)})--(\xsh,{\diss*(6)});
+\draw [-latex] (0,{\diss*(5)})--(\xsh,{\diss*(5)});
+\draw [-latex] (0,{\diss*(4)})--(\xsh,{\diss*(4)});
+\draw [-latex] (0,{\diss*(3)})--(\xsh,{\diss*(3)});
+\draw [-latex] (0,{\diss*(2)})--(\xsh,{\diss*(2)});
+\draw [-latex] (0,{\diss*(1)})--(\xsh,{\diss*(1)});
+\draw [-latex] (0,{\diss*(0)})--(\xsh,{\diss*(0)});
+
+
+\draw[decorate,draw=black!80,decoration={brace,raise=3pt,amplitude=5pt},line width=.5pt] (-.6,-0.2)--(-.6,6.2) node[midway,xshift=-5mm,black!80,rotate=90]{The set of potential  generation rate};
+%
+\draw[decorate,draw=black!80,decoration={brace,raise=3pt,amplitude=5pt},line width=.5pt] ({\xsh+.6},6)--({\xsh+.6},0) node[midway,xshift=5mm,black!80,rotate=270]{The  set of departure rate ($\lambda_{g}^i+\lambda_d^{ij}$)};
+
+
+
+\end{tikzpicture}
+
+\end{document}

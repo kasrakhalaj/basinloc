@@ -48,6 +48,7 @@ from src.clustering import cluster_candidates, select_best_cluster_members
 from src.crlb import SingularFIMError, rssi_crlb, rssi_fim_position
 from src.geometry import GeoConfig, TEHRAN_LAT, TEHRAN_LON
 from src.initializers import hu_two_step_estimator
+from src.research import provenance
 from src.propagation import MeasurementConfig, RssiParams, rssi_mean
 from src.solver import SolveResult, SolverConfig, solve_localization
 
@@ -139,7 +140,7 @@ def _rss_objective(position: np.ndarray, z: np.ndarray, anchors: np.ndarray, mea
     p = np.asarray(position, dtype=float).reshape(2)
     d = np.linalg.norm(np.asarray(anchors, dtype=float) - p, axis=1)
     pred = rssi_mean(d, meas.rssi.p0_dbm, meas.rssi.beta, meas.rssi.d0_m)
-    residual = (np.asarray(z, dtype=float) - pred) / meas.rssi.sigma_db
+    residual = (np.asarray(z, dtype=float) - pred) / (meas.rssi.sigma_db or 1.0)
     return float(residual @ residual)
 
 
@@ -241,7 +242,7 @@ def geometry_neighborhood_starts(
     radius = float(radius_frac * min(geo.extent_e_m, geo.extent_n_m))
 
     try:
-        fim = rssi_fim_position(center, anchors, sigma_db=rssi.sigma_db, beta=rssi.beta)
+        fim = rssi_fim_position(center, anchors, sigma_db=1.0, beta=rssi.beta)
         eigvals, eigvecs = np.linalg.eigh(fim)
         direction = eigvecs[:, int(np.argmin(eigvals))]
     except Exception:
@@ -349,6 +350,8 @@ def _summary(records: list[dict], strategies: tuple[str, ...]) -> list[dict]:
                 "sigma_db": sigma,
                 "strategy": strategy,
                 "n": len(rr),
+                "error_population": "successful trials only; use corrected large-scale runner for explicit fallback-policy RMSE",
+                "failure_rate": float(np.mean([not r["converged"] for r in rr])) if rr else float("nan"),
                 "convergence_rate": float(np.mean([r["converged"] for r in rr])) if rr else float("nan"),
                 "best_known_hit_rate": float(np.mean([r["success_best_known"] for r in rr])) if rr else float("nan"),
                 "boundary_hit_rate": float(np.mean([r.get("boundary_hit", False) for r in rr])) if rr else float("nan"),
@@ -386,6 +389,10 @@ def _paired(records: list[dict], strategies: tuple[str, ...]) -> list[dict]:
                 other = by.get((scene, sigma, strategy))
                 if base is None or other is None:
                     continue
+                if not base.get("converged", True) or not other.get("converged", True):
+                    continue
+                if not np.all(np.isfinite([base["winner_objective"], other["winner_objective"]])):
+                    continue
                 d_obj = float(other["winner_objective"] - base["winner_objective"])
                 tol = max(float(other["objective_tolerance"]), float(base["objective_tolerance"]))
                 if d_obj < -tol:
@@ -421,10 +428,7 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
 
 
 def _write_plot(path: Path, summary: list[dict], strategies: tuple[str, ...]) -> None:
-    try:
-        import matplotlib.pyplot as plt
-    except Exception:
-        return
+    import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(8.5, 5.2))
     for strategy in strategies:
         rows = sorted((r for r in summary if r["strategy"] == strategy), key=lambda r: r["sigma_db"])
@@ -447,7 +451,7 @@ def _write_markdown(path: Path, meta: dict, summary: list[dict], strategies: tup
         "prescreen_kmeans3": "K-means best member",
         "prescreen_kmeans_mean3": "K-means mean",
         "geometry_neighborhood3": "Geometry-aware neighborhood",
-        "hu_two_step": "Hu two-step (external baseline)",
+        "hu_two_step": "Hu two-step + ROI projection (legacy key)",
     }
     lines = [
         "# Mode 1 presentation summary",
@@ -473,7 +477,7 @@ def _write_markdown(path: Path, meta: dict, summary: list[dict], strategies: tup
         lines.append(
             f"| {row['sigma_db']:.0f} | {labels[row['strategy']]} | {row['rmse_m']:.1f} | "
             f"{row['rms_crlb_m']:.1f} | {row['rmse_over_rms_crlb']:.2f} | "
-            f"{100*row['best_known_hit_rate']:.1f}% |"
+            f"{100*row['best_known_hit_rate']:.1f}% | {100*row['boundary_hit_rate']:.1f}% |"
         )
     lines += [
         "",
@@ -636,6 +640,7 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
     summary = _summary(records, strategies)
     paired = _paired(records, strategies)
     meta = {
+        "provenance": provenance(ROOT),
         **asdict(config),
         "scope": "Mode 1 presentation: single-source RSS, known P0 and beta",
         "geo": asdict(MODE1_GEO),
@@ -653,7 +658,8 @@ def run(config: StudyConfig, progress: bool = True) -> dict:
         "headline_strategies": list(HEADLINE_STRATEGIES),
         "strategies": list(strategies),
         "measurement": asdict(RssiParams(p0_dbm=-30.0, beta=3.0, sigma_db=6.0)),
-        "crlb_note": "position-only RSS CRLB with known P0/beta, evaluated at the true target for each random scene",
+        "crlb_note": "regular unbiased covariance benchmark at truth, not an inequality-constrained RMSE floor or pure efficiency",
+        "hu_note": "legacy key hu_two_step includes ROI projection; corrected large-scale runner separates raw and projected estimators",
         "geometry_neighborhood_note": "experimental: best screened point plus +/- displacement along weakest local RSS Fisher-information direction; no ground-truth use",
         "reference_note": "independent high-budget reference recorded separately; empirical best-known is the minimum objective observed across the reference and tested methods, not a global-optimality proof",
         "environment": {"python": sys.version.split()[0], "platform": platform.platform(), **_git_metadata()},

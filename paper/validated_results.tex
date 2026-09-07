@@ -1,0 +1,38 @@
+The corrected run contains 1000 scenes and 50 candidates per sampler,
+with 762,000 actual local solves across the recorded noise sweep.
+These are newly generated corrected results, not relabeled historical output.
+\begin{center}\small
+\begin{tabular}{rlrrrr}\toprule
+$\sigma$ & Method & RMSE (m) & P99 (m) & Failure (\%) & Boundary (\%) \\\midrule
+0 & LHS members & 51.7 & 0.0 & 0.0 & 0.0 \\
+0 & LHS Top-3 & 48.6 & 0.0 & 0.0 & 0.0 \\
+0 & Uniform Top-3 & 82.5 & 0.0 & 0.0 & 0.0 \\
+2 & LHS members & 344.1 & 978.8 & 0.0 & 0.4 \\
+2 & LHS Top-3 & 341.8 & 966.6 & 0.0 & 0.3 \\
+2 & Uniform Top-3 & 341.6 & 966.6 & 0.0 & 0.3 \\
+4 & LHS members & 749.2 & 2702.3 & 0.0 & 4.6 \\
+4 & LHS Top-3 & 731.4 & 2522.9 & 0.0 & 4.3 \\
+4 & Uniform Top-3 & 719.0 & 2465.1 & 0.0 & 4.1 \\
+6 & LHS members & 1091.6 & 3835.9 & 0.0 & 8.1 \\
+6 & LHS Top-3 & 1078.9 & 3727.9 & 0.0 & 7.9 \\
+6 & Uniform Top-3 & 1086.3 & 3747.2 & 0.0 & 7.6 \\
+8 & LHS members & 1289.9 & 4078.0 & 0.0 & 11.9 \\
+8 & LHS Top-3 & 1271.0 & 3927.9 & 0.0 & 11.6 \\
+8 & Uniform Top-3 & 1287.6 & 3935.0 & 0.0 & 11.3 \\
+10 & LHS members & 1505.0 & 4368.4 & 0.0 & 14.6 \\
+10 & LHS Top-3 & 1503.7 & 4385.7 & 0.0 & 14.1 \\
+10 & Uniform Top-3 & 1474.7 & 4268.8 & 0.0 & 14.4 \\
+\bottomrule\end{tabular}\end{center}
+RMSE includes the declared failure fallback. Boundary rates refer to returned estimates.
+The complete CSV also reports best-of-$N$, Top-1, geometry starts, raw and projected Hu,
+Hu-initialized IPOPT, objective evaluations and paired-scene bootstrap intervals.
+\begin{center}\small
+\begin{tabular}{rrr}\toprule
+$\sigma$ & Members minus Top-3 RMSE (m) & Paired 95\% CI (m) \\\midrule
+0 & 3.0 & [-33.3, 38.4] \\
+2 & 2.3 & [-0.4, 6.3] \\
+4 & 17.8 & [-10.5, 56.0] \\
+6 & 12.7 & [-1.2, 33.0] \\
+8 & 18.9 & [-1.0, 47.0] \\
+10 & 1.2 & [-17.8, 20.0] \\
+\bottomrule\end{tabular}\end{center}

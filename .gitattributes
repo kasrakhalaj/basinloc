@@ -1,0 +1,16 @@
+# Preserve byte-level provenance hashes across Windows and Unix checkouts.
+audits/** -text whitespace=cr-at-eol
+paper/** -text whitespace=cr-at-eol
+docs/FULL_RUN_PROTOCOL_2026-09-07.md -text
+docs/MULTISOURCE_SCIENTIFIC_RESOLUTION.md -text
+environment-win64.lock.txt -text
+environment.yml -text
+requirements-lock.txt -text
+
+# Override machine-wide text converters for binary research assets.
+*.pdf binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.gz binary
+*.dvi binary

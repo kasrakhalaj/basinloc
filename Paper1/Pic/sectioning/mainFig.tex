@@ -1,0 +1,54 @@
+
+\documentclass[]{standalone}
+\usepackage[usenames,dvipsnames]{xcolor}
+\usepackage{forest,array,tikz}
+\usetikzlibrary{shadows}
+
+\newcolumntype{C}[1]{>{\centering}p{#1}}
+
+\tikzset{
+el style/.style={midway, inner sep=+1pt, auto=right}}
+\forestset{angled/.style={
+    content/.expanded={\noexpand\textless\forestov{content}\noexpand\textgreater}}}
+
+\usepackage{fontspec}
+\setmainfont[Scale=.7]{Linux Libertine}
+
+\begin{document}
+\begin{forest}
+for tree={
+  if level=0{align=center}{% allow multi-line text and set alignment
+    align={@{}C{26mm}@{}},
+  },
+  grow=east,
+  draw,
+  edge path={
+    \noexpand\path [draw, \forestoption{edge}] (!u.parent anchor) -- +(5mm,0) |- (.child anchor)\forestoption{edge label};
+  },
+  parent anchor=east,
+  child anchor=west,
+  l sep=10mm,
+  tier/.wrap pgfmath arg={tier #1}{level()},
+  edge={ultra thick, rounded corners=2pt},
+  fill=white,
+  rounded corners=2pt,
+  drop shadow,
+}
+[{Paper}
+	[References]
+	[Theorem and Lemma proofs[Proof of Lemma 4][Proof of Lemma 3][Proof of Theorem 3][Proof of Lemma 2]]%
+	[Conclusion and future works]%
+	[Experimental Result[Adversary's estimation error in the proposed approach, inner color=green!30,outer color=green!50][Adversary's estimation error in the proposed approach][The departure rate][Validation of Theorem 3 and Lemma 4[Validation of Lemma 4][Validation of Theorem 3 (equation 37)]]]%
+	[Details of the proposed approach and Mathematical Analysis[Original packets QoS][Adversary's best estimation error[The bounds of the proposed optimization problem, inner color=green!30,outer color=green!50][Proposed optimization problem][Modeling the communication cost, inner color=green!30,outer color=green!50][Privacy metric, inner color=green!30,outer color=green!50]][Queueing model and stability condition]]%
+	[The Proposed Approach[Parameters selection][The proposed approach at a glance]]%
+	[System Model and Assumptions[Adversary's model[adversary's best estimation][Adversary's assumptions]][Source node model[Selecting the arrival process, inner color=green!30,outer color=green!50][Steady state behavior of application's running time][Arrival process]]]%
+	[Preliminaries, inner color=green!30,outer color=green!50[Flow conservation law, inner color=green!30,outer color=green!50][Formal definition of arrival and departure rate, inner color=green!30,outer color=green!50][General stochastic process for input arrivals and service demands, inner color=green!30,outer color=green!50]]%
+	[Related Works[Traffic Analysis][Temporal Privacy]]%
+	[Introduction [Paper Structure][Contribution][Motivation and motivating example][Preamble]]%
+	[Abstract and Index Terms]%
+]
+\node at(2.5,14)[]{\Large \textbf{Sections}};
+\node at(6.5,14)[]{\Large \textbf{Subsections}};
+\node at(10.5,14)[]{\Large \textbf{Subsubsections}};
+\end{forest}
+\end{document}

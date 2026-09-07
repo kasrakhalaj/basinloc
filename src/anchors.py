@@ -17,7 +17,7 @@ from .geometry import DEFAULT_GEO, GeoConfig
 
 # At least 3 anchors are required for 2D identifiability: two range/RSSI circles
 # generally intersect in two points, so a third independent measurement is needed to
-# disambiguate. Fewer than 3 leaves the position unidentifiable and the FIM singular.
+# disambiguate globally. Two nonparallel bearings can still give a full-rank local FIM.
 MIN_ANCHORS_2D = 3
 
 # 8-12 anchors is the recommended range for a macro-cell-scale robustness study.
@@ -64,7 +64,7 @@ def generate_anchors(
         raise ValueError(
             f"need at least {MIN_ANCHORS_2D} anchors for 2D identifiability, got {n}"
         )
-    if min_separation_m < 0.0:
+    if min_separation_m < 0.0 or not np.isfinite(min_separation_m):
         raise ValueError("min_separation_m must be non-negative")
 
     rng = np.random.default_rng(seed)

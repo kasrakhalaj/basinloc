@@ -154,3 +154,12 @@ is recorded as `sparse_candidate_failure`.
 
 
 See `docs/MULTISOURCE_BCS_THRESHOLD_AUDIT.md` for the solver/threshold audit and the paper-level ambiguity found during reproduction.
+
+## September 2026 reporting corrections
+
+Use `ensemble_rrmse`, not `mean_rrmse`, for the square-root-of-mean-squared-error
+paper metric. Matching minimizes squared distances. Only accepted finite ML runs
+are valid; invalid-likelihood plateaus are failures, and failed ML stops SDU.
+Comparisons condition on common successful scene pairs and retain failure rates.
+SDU's last-iterate rule is not a monotone-likelihood guarantee. A strict threshold
+failure is not evidence that the experimental NMS variant has reproduced the paper.

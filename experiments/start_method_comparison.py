@@ -42,6 +42,7 @@ from src.candidates import CandidateSet, generate_candidates, prescreen_rssi
 from src.clustering import cluster_candidates, select_best_cluster_members
 from src.geometry import DEFAULT_GEO
 from src.initializers import hu_two_step_estimator
+from src.research import provenance
 from src.propagation import MeasurementConfig, RssiParams, rssi_mean, simulate_rssi_measurements
 from src.solver import SolveResult, SolverConfig, solve_localization
 
@@ -109,7 +110,7 @@ def _rss_objective(position: np.ndarray, z: np.ndarray, anchors: np.ndarray, mea
     p = np.asarray(position, dtype=float).reshape(2)
     d = np.linalg.norm(np.asarray(anchors, dtype=float) - p, axis=1)
     pred = rssi_mean(d, meas.rssi.p0_dbm, meas.rssi.beta, meas.rssi.d0_m)
-    residual = (np.asarray(z, dtype=float) - pred) / meas.rssi.sigma_db
+    residual = (np.asarray(z, dtype=float) - pred) / (meas.rssi.sigma_db or 1.0)
     return float(residual @ residual)
 
 
@@ -243,13 +244,14 @@ def _summary(records: list[dict], strategies: tuple[str, ...] = STRATEGIES) -> l
         rows.append({
             "strategy": strategy,
             "n": len(rr),
+            "error_population": "finite returned estimates; failures reported separately, not an unconditional RMSE",
             "convergence_rate": float(np.mean([r["converged"] for r in rr])),
             "best_known_hit_rate": float(np.mean([r["success_best_known"] for r in rr])),
-            "median_error_m": float(np.median(errors)),
-            "rmse_m": float(np.sqrt(np.mean(errors**2))),
-            "p90_error_m": float(np.percentile(errors, 90)),
-            "median_objective_regret": float(np.median(regrets)),
-            "p90_objective_regret": float(np.percentile(regrets, 90)),
+            "median_error_m": float(np.median(errors)) if len(errors) else float("nan"),
+            "rmse_m": float(np.sqrt(np.mean(errors**2))) if len(errors) else float("nan"),
+            "p90_error_m": float(np.percentile(errors, 90)) if len(errors) else float("nan"),
+            "median_objective_regret": float(np.median(regrets)) if len(regrets) else float("nan"),
+            "p90_objective_regret": float(np.percentile(regrets, 90)) if len(regrets) else float("nan"),
             "mean_selection_objective_evals": float(np.mean([r["selection_objective_evals"] for r in rr])),
             "mean_local_solves": float(np.mean([r["local_solves"] for r in rr])),
             "mean_local_objective_evals": float(np.mean([r["local_objective_evals"] for r in rr])),
@@ -271,6 +273,10 @@ def _paired(records: list[dict], strategies: tuple[str, ...] = STRATEGIES) -> li
                 continue
             base = by[(g, t, "top3")]
             other = by[(g, t, strategy)]
+            if not base.get("converged", True) or not other.get("converged", True):
+                continue
+            if not np.all(np.isfinite([base["winner_objective"], other["winner_objective"]])):
+                continue
             # Win/tie/loss must compare the actual attained objectives.  Regret is
             # clipped at zero against the empirical best-known objective, so using
             # regret here can turn two genuinely different objectives into a false tie.
@@ -441,6 +447,7 @@ def run(
     summary = _summary(records, strategies)
     paired = _paired(records, strategies)
     meta = {
+        "provenance": provenance(ROOT),
         **asdict(config),
         "scope": "Mode 1 RSSI, known P0 and beta",
         "strategies": list(strategies),

@@ -1,0 +1,14 @@
+\documentclass{standalone}
+\usepackage[usenames,dvipsnames]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shadows}
+
+
+\begin{document}
+\begin{tikzpicture}
+
+\draw[inner color=green!20,outer color=green!50,rounded corners=1.5mm](0,0)rectangle(3,1)node[midway]{New section};
+\draw[inner color=Plum!20,outer color=Plum!50,rounded corners=1.5mm,xshift=3.5cm](0,0)rectangle(3,1)node[midway]{Major changes};
+\draw[inner color=Orange!20,outer color=Orange!50,rounded corners=1.5mm,xshift=7cm](0,0)rectangle(3,1)node[midway]{Minor changes};
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,38 @@
+\documentclass[border={-1mm -1mm 0 -1mm}]{standalone}
+
+\usepackage[usenames,dvipsnames]{xcolor}
+
+\usepackage{tikz}
+\usetikzlibrary{chains,shapes.geometric,arrows,decorations.pathreplacing,calc}
+
+\begin{document}
+\begin{tikzpicture}[font=\small]
+\draw[-latex](0,0)--(8.5,0);
+\draw [fill=black,draw=none] (0,0)circle(.5mm)node[below]{0};
+\draw [fill=black,draw=none] (3.4,0)circle(.5mm)node[below]{$r_1$};
+\draw [fill=black,draw=none] (8,0)circle(.5mm)node[below]{$r_2$};
+\pgfmathsetseed{1338}
+\foreach \n in {1,2,...,8}{
+	\pgfmathsetmacro{\Xa}{random(100)}
+	\draw ({\Xa/100*3.3},-3pt) -- ({\Xa/100*3.3},3pt);
+}
+\pgfmathsetseed{1138}
+\foreach \n in {1,2,...,9}{
+	\pgfmathsetmacro{\Xa}{random(100)}
+	\draw ({3.3cm+\Xa/100*4.6cm},-3pt) -- ({3.3cm+\Xa/100*4.6cm},3pt);
+}
+\pgfmathsetseed{1038}
+\foreach \n in {1,2,...,2}{
+	\pgfmathsetmacro{\Xa}{random(100)}
+	\draw ({8cm+\Xa/100*.3cm},-3pt) -- ({8cm+\Xa/100*.3cm},3pt);
+}
+\draw[decorate,decoration={brace,raise=2pt,amplitude=3pt},line width=.5pt] (1.05,.1)--(2.1,.1);
+\draw [-latex] (1.58,.3)--(1.8,.65);
+\node at (1.6,.8)[]{\small packets inter-arrival time};
+
+
+\draw[|-|,dashed] (8,-.45)--(3.41,-.45)node [midway,below]{\small transmitting app $j$};
+
+\draw[|-|,dashed] (3.39,-.45)--(0,-.45)node [midway,below]{\small transmitting app $i$};
+\end{tikzpicture}
+\end{document}

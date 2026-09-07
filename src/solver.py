@@ -19,7 +19,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised only in lean environ
     cyipopt = None
 
 from .geometry import DEFAULT_GEO, GeoConfig
-from .propagation import D0_M, DEFAULT_BETA, DEFAULT_P0_DBM, MeasurementConfig
+from .propagation import D0_M, DEFAULT_BETA, DEFAULT_P0_DBM, MIN_DIST_M, MeasurementConfig
 
 MODE_SINGLE_SOURCE_RSSI = 1
 # Compatibility name used by older scripts/results; there is only one solver mode now.
@@ -27,7 +27,6 @@ MODE_RSSI_UNCONSTRAINED = MODE_SINGLE_SOURCE_RSSI
 ALL_MODES = (MODE_SINGLE_SOURCE_RSSI,)
 MODE_LABELS = {MODE_SINGLE_SOURCE_RSSI: "Mode 1: single-source RSS / known P0,beta"}
 
-MIN_DIST_M = 1e-6
 _MIN_SCALE = 1e-9
 # IPOPT enforces variable bounds internally, but a returned floating-point point can
 # differ from the exact bound by a few ulps.  Treat only tiny violations as numerical
@@ -66,6 +65,10 @@ class SolverConfig:
             raise ValueError(f"loss must be 'squared' or 'huber', got {self.loss!r}")
         if self.huber_delta_sigma <= 0.0 or not np.isfinite(self.huber_delta_sigma):
             raise ValueError("huber_delta_sigma must be positive and finite")
+        if not np.isfinite(self.tol) or self.tol <= 0:
+            raise ValueError("tol must be positive and finite")
+        if not isinstance(self.max_iter, (int, np.integer)) or self.max_iter <= 0:
+            raise ValueError("max_iter must be a positive integer")
 
     @property
     def uses_rssi(self) -> bool:
@@ -126,8 +129,8 @@ class SolveResult:
 
 
 def _validate_scales(sigma: float, d0_m: float) -> None:
-    if sigma <= 0.0 or not np.isfinite(sigma):
-        raise ValueError(f"sigma must be positive and finite, got {sigma}")
+    if sigma < 0.0 or not np.isfinite(sigma):
+        raise ValueError(f"sigma must be non-negative and finite, got {sigma}")
     if d0_m <= 0.0 or not np.isfinite(d0_m):
         raise ValueError(f"d0_m must be positive and finite, got {d0_m}")
 
@@ -136,7 +139,8 @@ def _loss_terms(
     resid: np.ndarray, sigma: float, cfg: SolverConfig
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return per-observation ``rho, psi, psi'`` for standardized residuals."""
-    u = np.asarray(resid, dtype=float) / sigma
+    sigma_eff = sigma if sigma > 0.0 else 1.0
+    u = np.asarray(resid, dtype=float) / sigma_eff
     if cfg.loss == "squared":
         return u**2, 2.0 * u, np.full_like(u, 2.0)
     delta = cfg.huber_delta_sigma
@@ -209,7 +213,8 @@ def gradient(
     pred, jac, _ = _model_terms(theta, anchors, cfg, d0_m, order=1)
     _, psi, _ = _loss_terms(np.asarray(z, dtype=float) - pred, sigma, cfg)
     assert jac is not None
-    return -(psi @ jac) / sigma
+    sigma_eff = sigma if sigma > 0.0 else 1.0
+    return -(psi @ jac) / sigma_eff
 
 
 def hessian(
@@ -224,8 +229,9 @@ def hessian(
     pred, jac, mean_hess = _model_terms(theta, anchors, cfg, d0_m, order=2)
     assert jac is not None and mean_hess is not None
     _, psi, psi_prime = _loss_terms(np.asarray(z, dtype=float) - pred, sigma, cfg)
-    gauss_newton = np.einsum("i,ij,ik->jk", psi_prime / sigma**2, jac, jac)
-    residual_curvature = np.einsum("i,ijk->jk", psi / sigma, mean_hess)
+    sigma_eff = sigma if sigma > 0.0 else 1.0
+    gauss_newton = np.einsum("i,ij,ik->jk", psi_prime / sigma_eff**2, jac, jac)
+    residual_curvature = np.einsum("i,ijk->jk", psi / sigma_eff, mean_hess)
     return gauss_newton - residual_curvature
 
 
@@ -364,6 +370,9 @@ def solve_localization(
     problem.add_option("sb", "yes")
     problem.add_option("tol", float(cfg.tol))
     problem.add_option("max_iter", int(cfg.max_iter))
+    # Bounds are expressed in scaled coordinates. Default relaxation can exceed
+    # our physical feasibility tolerance after conversion back to metres.
+    problem.add_option("bound_relax_factor", 0.0)
 
     started = perf_counter()
     theta_scaled, info = problem.solve(theta0_scaled)
@@ -396,7 +405,10 @@ def solve_localization(
 
     # Re-evaluate at the returned (possibly tolerance-clipped) point so the reported
     # objective and position always describe the same feasible solution.
-    obj_val = objective(theta_opt, z, anchors, cfg, sigma, d0_m)
+    obj_val = problem_obj.objective((theta_opt - center) / scale)
+    if not np.all(np.isfinite(theta_opt)) or not np.isfinite(obj_val):
+        converged = False
+        msg += "; rejected: non-finite final position or objective"
 
     return SolveResult(
         position=theta_opt.copy(),
