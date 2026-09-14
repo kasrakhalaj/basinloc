@@ -1,0 +1,130 @@
+\subsection{Original validation and independent replication}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrr}\toprule
+Sample & Policy & Valid/1000 & RMSE (m) & No output (\%) & ML calls \\ \midrule
+original & Pool restart & 932 & 170.37 & 6.8 & 2471 \\
+original & SDU best & 932 & 190.98 & 6.8 & 1786 \\
+original & SDU last & 900 & 259.67 & 10.0 & 1786 \\
+original & SR-ML & 932 & 255.25 & 6.8 & 338 \\
+confirmation & Pool restart & 922 & 154.34 & 7.8 & 2436 \\
+confirmation & SDU best & 922 & 174.31 & 7.8 & 1758 \\
+confirmation & SDU last & 891 & 230.99 & 10.9 & 1758 \\
+confirmation & SR-ML & 922 & 253.15 & 7.8 & 329 \\
+\bottomrule\end{tabular}\end{center}
+
+Original: SDU best minus pool restart is 20.61 m, 95\% CI [3.18, 39.50] m, on 932 common-successful scenes. No-output difference is 0.0 percentage points.
+
+Confirmation: SDU best minus pool restart is 19.97 m, 95\% CI [4.23, 37.23] m, on 922 common-successful scenes. No-output difference is 0.0 percentage points.
+
+The samples are not pooled. All RMSEs in this table are conditional on output; paired contrasts use identical subsets. ML calls are means over all scenes.
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrr}\toprule
+Fresh policy & Valid & Position bound & Power bound & Sigma bound & Witness \\ \midrule
+SDU last & 891 & 16.3 & 79.7 & 0.0 & 12.3 \\
+SDU best & 922 & 14.1 & 78.2 & 0.0 & 4.7 \\
+Pool restart & 922 & 13.8 & 77.9 & 0.0 & 3.3 \\
+SR-ML & 922 & 18.2 & 79.2 & 0.0 & 14.8 \\
+\bottomrule\end{tabular}\end{center}
+
+Entries after valid count are percentages among returned estimates; any component counts as a hit. Boundary tolerance is $10^{-6}$ times the parameter interval. Witness denotes the post-hoc feasible-truth optimization check, not a measured-error threshold.
+
+\subsection{Information conditioning and initial failure}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrr}\toprule
+Sample & Fixed bin & Failures/scenes & Rate (\%) & Wilson 95\% CI \\ \midrule
+original & 1 & 0/250 & 0.0 & [0.0, 1.5] \\
+original & 2 & 1/250 & 0.4 & [0.1, 2.2] \\
+original & 3 & 11/250 & 4.4 & [2.5, 7.7] \\
+original & 4 & 56/250 & 22.4 & [17.7, 28.0] \\
+confirmation & 1 & 0/263 & 0.0 & [0.0, 1.4] \\
+confirmation & 2 & 4/264 & 1.5 & [0.6, 3.8] \\
+confirmation & 3 & 15/237 & 6.3 & [3.9, 10.2] \\
+confirmation & 4 & 59/236 & 25.0 & [19.9, 30.9] \\
+\bottomrule\end{tabular}\end{center}
+
+Fresh highest-minus-lowest bin failure difference: 25.0 percentage points, bootstrap CI [19.6, 30.5]. Cutoffs were fixed from the old sample; fresh bin sizes need not equal 250. The observed association replicates; this is not a causal explanation.
+
+Original median smallest eigenvalues are 3.74 (success) and 4.68 (failure); largest eigenvalues are 12467 and 153412.
+
+Confirmation median smallest eigenvalues are 4.05 (success) and 2.97 (failure); largest eigenvalues are 12508 and 116309.
+
+A large condition number can reflect strong information in one direction, not necessarily weak information in the least-informed direction. The bin association alone does not establish weak identifiability as the failure mechanism.
+
+\subsection{Budget performance}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rlrrrr}\toprule
+Cap & Policy & RMSE (m) & No output (\%) & Actual calls & Time (s) \\ \midrule
+500 & Pool restart & 223.62 & 6.0 & 480 & 0.057 \\
+500 & SDU best & 223.62 & 6.0 & 477 & 0.066 \\
+1500 & Pool restart & 188.17 & 4.0 & 1440 & 0.146 \\
+1500 & SDU best & 174.22 & 4.0 & 1379 & 0.189 \\
+3000 & Pool restart & 182.08 & 4.0 & 2489 & 0.250 \\
+3000 & SDU best & 171.16 & 4.0 & 1817 & 0.242 \\
+6000 & Pool restart & 182.08 & 4.0 & 2527 & 0.246 \\
+6000 & SDU best & 171.16 & 4.0 & 1819 & 0.242 \\
+\bottomrule\end{tabular}\end{center}
+
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rrrr}\toprule
+Cap & Pairs & SDU best minus restart (m) & 95\% CI (m) \\ \midrule
+500 & 94 & 0.00 & [0.00, 0.00] \\
+1500 & 96 & -13.95 & [-55.88, 12.24] \\
+3000 & 96 & -10.93 & [-53.54, 16.62] \\
+6000 & 96 & -10.93 & [-53.54, 16.62] \\
+\bottomrule\end{tabular}\end{center}
+
+These 100-scene curves retain the seven-attempt limit. Both allocation and actual work matter; the table includes sparse-stage cost in measured total runtime.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth]{\BasinPaperRoot/figures/followup_budget.png}
+\caption{Budget sensitivity on paired scenes. RMSE is conditional on output; no-output rates are shown separately. The three no-output curves coincide. A plateau does not certify convergence to a global optimum.}\end{figure}
+
+\subsection{Likelihood-approximation sensitivity}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rlrrrr}\toprule
+$\sigma$ (dB) & Policy & Pairs & $\Delta$RMSE (m) & 95\% CI (m) & $\Delta$failure (pp) \\ \midrule
+2 & Pool restart & 188 & -51.76 & [-116.92, 1.98] & -0.5 \\
+2 & SDU best & 188 & -42.64 & [-99.23, -0.25] & -0.5 \\
+8 & Pool restart & 177 & -61.97 & [-106.81, -20.96] & 6.0 \\
+8 & SDU best & 177 & -71.98 & [-119.45, -24.90] & 6.0 \\
+\bottomrule\end{tabular}\end{center}
+
+Both differences are sum-generated minus surrogate-generated. Failure denotes no returned estimate; pp means percentage points.
+
+A difference here includes effects of the DGP on initialization and refinement. It does not isolate pure approximation bias or establish a misspecified CRLB.
+
+\subsection{Controlled separation, powers and sensor coverage}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{rrlrrr}\toprule
+Separation & Ratio & Coverage & Valid/100 & RMSE (m) & Failed or $>500$ m (\%) \\ \midrule
+100 & 1 & corner & 100 & 861.66 & 95.0 \\
+100 & 1 & wide & 93 & 268.82 & 12.0 \\
+100 & 10 & corner & 100 & 862.52 & 97.0 \\
+100 & 10 & wide & 90 & 293.59 & 12.0 \\
+700 & 1 & corner & 100 & 835.04 & 97.0 \\
+700 & 1 & wide & 98 & 70.96 & 2.0 \\
+700 & 10 & corner & 100 & 798.28 & 95.0 \\
+700 & 10 & wide & 98 & 220.19 & 5.0 \\
+\bottomrule\end{tabular}\end{center}
+
+The table displays the simple restart baseline across all eight cells, not selected favorable cases. All methods and paired factor effects are retained in the supplement. An estimate may return successfully yet have large position error.
+
+\subsection{Completed original sensitivity matrix}
+\begin{center}\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}\toprule
+Setting & Pairs & $\Delta$RMSE (m) & 95\% CI (m) \\ \midrule
+base & 92 & 9.23 & [-51.79, 66.44] \\
+grid\_points=121 & 97 & 33.24 & [-26.86, 101.10] \\
+ml\_bounds\_mode=positive\_only & 89 & -3.86 & [-27.93, 19.18] \\
+n\_sensors=140 & 95 & 51.76 & [-39.22, 143.81] \\
+n\_sensors=60 & 90 & -17.06 & [-79.30, 40.49] \\
+n\_sources=2 & 96 & -14.09 & [-44.74, 0.00] \\
+n\_sources=6 & 82 & -22.92 & [-51.07, 5.86] \\
+shadow\_sigma\_db=2.0 & 93 & 47.99 & [-6.05, 119.42] \\
+shadow\_sigma\_db=8.0 & 94 & 7.48 & [-38.39, 52.95] \\
+\bottomrule\end{tabular}\end{center}
+
+Differences are SDU best minus pool restart.
+
+Each setting uses 100 paired scenes. These are exploratory pointwise intervals. The 513 completed scene/settings from the interrupted run are checked against the rerun; timings are not expected to match.

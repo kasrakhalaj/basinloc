@@ -158,6 +158,15 @@ class MultiSourceEstimate:
     center_match_history: tuple[tuple[int, ...], ...] = ()
     status: int = 0
     status_msg: str = ""
+    n_objective_evals: int = 0
+
+
+class EvaluationBudgetExceeded(RuntimeError):
+    """A refinement exhausted its allocation; no incomplete probe is accepted."""
+
+    def __init__(self, evaluations: int):
+        self.evaluations = evaluations
+        super().__init__(f"ML objective budget exhausted after {evaluations} evaluations")
 
 
 @dataclass(frozen=True)
@@ -1073,8 +1082,13 @@ def refine_ml_slsqp(
     initial_powers_mw: np.ndarray,
     initial_sigma_db: float,
     cfg: MultiSourceConfig,
+    *,
+    evaluation_budget: int | None = None,
 ) -> MultiSourceEstimate:
     """Refine the F-W ML objective with SLSQP in dimensionless coordinates."""
+    if evaluation_budget is not None and (not isinstance(evaluation_budget, (int, np.integer)) or evaluation_budget < 1):
+        raise ValueError("evaluation_budget must be a positive integer or None")
+    evaluations = 0
     K = cfg.n_sources
     observed = np.asarray(observed, dtype=float)
     sensors = np.asarray(sensors, dtype=float)
@@ -1118,6 +1132,10 @@ def refine_ml_slsqp(
         bounds.append((eps, None))
 
     def scaled_objective(u: np.ndarray) -> float:
+        nonlocal evaluations
+        if evaluation_budget is not None and evaluations >= evaluation_budget:
+            raise EvaluationBudgetExceeded(evaluations)
+        evaluations += 1
         return fenton_wilkinson_objective(pack_real(u), observed, sensors, cfg)
 
     result = minimize(
@@ -1128,7 +1146,7 @@ def refine_ml_slsqp(
         options={"maxiter": cfg.ml_max_iter, "ftol": 1e-9, "disp": False},
     )
     x = pack_real(np.asarray(result.x, dtype=float))
-    final_objective = fenton_wilkinson_objective(x, observed, sensors, cfg)
+    final_objective = scaled_objective(result.x)
     feasible = all((lo is None or val >= lo - 1e-10) and
                    (hi is None or val <= hi + 1e-10)
                    for val, (lo, hi) in zip(result.x, bounds))
@@ -1146,6 +1164,7 @@ def refine_ml_slsqp(
         ml_objective_history=(final_objective,),
         status=int(result.status),
         status_msg=str(result.message) + ("; invalid final likelihood or feasibility" if result.success and not accepted else ""),
+        n_objective_evals=evaluations,
     )
 
 def _replace_weak_grid_points(grid: np.ndarray, sparse_weights: np.ndarray, positions: np.ndarray) -> np.ndarray:
@@ -1191,6 +1210,7 @@ def estimate_multisource(
     last_est: MultiSourceEstimate | None = None
     objective_history: list[float] = []
     match_history: list[tuple[int, ...]] = []
+    total_objective_evals = 0
 
     for i in range(n_iter):
         try:
@@ -1238,6 +1258,7 @@ def estimate_multisource(
             )
 
         last_est = refine_ml_slsqp(observed, sensors, centers, powers, sigma_db, cfg)
+        total_objective_evals += last_est.n_objective_evals
         objective_history.append(float(last_est.objective))
         if not last_est.converged:
             break  # a failed ML point must not seed the next dictionary update
@@ -1263,6 +1284,7 @@ def estimate_multisource(
         center_match_history=tuple(match_history),
         status=last_est.status,
         status_msg=last_est.status_msg,
+        n_objective_evals=total_objective_evals,
     )
 
 

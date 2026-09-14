@@ -1,5 +1,42 @@
 # BasinLoc — focused RSS localization research
 
+## Current paper focus (completed follow-up: 14 September 2026)
+
+Does sparse dictionary updating improve multisource localization beyond independent
+restarting, and what limits both approaches? The main manuscript is
+`paper/start_method_comparison.tex`. The previous mixed/single-source draft is
+preserved as `paper/previous_audit_2026-09-07.tex`; its numerical inputs and earlier
+PDF remain historical supporting materials.
+
+The ordered follow-up plan and frozen experiments are documented in
+`docs/MULTISOURCE_REFINEMENT_PLAN.md`, `docs/MECHANISM_PROTOCOL_2026-09-13.md`
+and `docs/IDENTIFIABILITY_CHECK_2026-09-13.md`. The latter fixes a secondary
+data-informed diagnostic before fresh confirmation. No new optimizer is introduced.
+
+The full follow-up is complete: 3,900 new scene/settings, plus reanalysis of the
+original 1,000-scene validation. A fresh 1,000-scene replication finds 19.97 m lower
+conditional RMSE for pool restarting than SDU best (paired 95% CI 4.23--37.23 m),
+with identical 7.8% no-output rates. This is an equal-allocation result, not equal
+actual work or universal superiority. Poor sensor coverage can produce an estimate
+on every scene while 95--97% exceed 500 m error.
+
+The reviewed draft is `output/pdf/multisource_reliability_2026-09-13.pdf`.
+Read `audits/2026-09-13/followup/FINDINGS.md` for interpretation and limitations;
+the adjacent archives contain executed sources, raw scenes, and verification.
+
+```powershell
+python experiments/multisource_mechanisms.py --input results/refinements_2026-09-07/validation_b5000 --out results/new_diagnosis
+python experiments/multisource_followup.py --phase budget --out results/new_budget
+python experiments/multisource_followup.py --phase approximation --out results/new_approximation
+python experiments/multisource_followup.py --phase controlled --out results/new_controlled
+python experiments/multisource_followup.py --phase confirmation --out results/new_confirmation
+python experiments/verify_budgeted_multisource.py results/new_confirmation
+```
+
+Run in the activated `basinloc` environment, with OMP/MKL/OpenBLAS/NumExpr native
+threads each set to one. All directories must be new/empty. `--smoke` uses two
+scenes and different seeds; it is a verification check, not publication data.
+
 This branch has **two active research modes**. The historical nuisance/range Modes
 2--4 were removed from the active solver; they remain recoverable from Git history.
 
@@ -149,6 +186,25 @@ independent verification, and interpretation are under `audits/2026-09-07/full/`
 Do not assume a spatial heuristic or extra refinement improves localization
 merely because it reduces the fitted objective. These are tested hypotheses.
 
+## Budgeted refinement study
+
+`docs/REFINEMENT_PROTOCOL.md` defines independent sparse-pool restarts versus
+dictionary updating at a common ML-evaluation allocation. The underlying
+likelihood and solver tolerances are unchanged; objective-call accounting and
+an optional hard cap are explicit. Sparse-stage costs remain separate, so an
+equal ML cap must not be described as equal total computational cost.
+
+```powershell
+python experiments/budgeted_multisource.py --out-dir results/refinement_dev --scenes 100 --budget 5000
+python experiments/budgeted_multisource.py --out-dir results/refinement_validation --phase validation --scenes 1000 --budget 5000
+python experiments/verify_budgeted_multisource.py results/refinement_validation
+```
+
+Validation settings are locked; use a separate development or exploratory phase
+for changes. All runs refuse nonempty output directories and preserve protocol
+bytes, source snapshots, observations, starts, and interrupted/accepted traces.
+`docs/REFINEMENT_LITERATURE.md` records the source-version and novelty limitations.
+
 Generated result files are written under `results/` and ignored by Git until a final
 snapshot is deliberately selected.
 
@@ -162,8 +218,11 @@ dirty. No release commit is created automatically from unrelated user changes.
 
 `paper/start_method_comparison.tex` is the sole maintained manuscript.
 `Paper1/main.tex` includes it; the old unrelated PDF was archived recoverably.
-Generate its validation table with `paper/generate_results.py --run-dir PATH`,
-then compile from `paper/`. Current reviewed PDFs live under `output/pdf/`.
+Generate its current tables with `python paper/generate_followup.py` after restoring
+the verified studies at the paths listed in the follow-up execution notes, then
+compile from `paper/`. `paper/generate_results.py` belongs to the historical
+single-source draft and does not build the current tables. Current reviewed PDFs
+live under `output/pdf/`.
 
 ## Mode-1 core model
 

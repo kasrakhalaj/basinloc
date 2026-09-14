@@ -3,210 +3,248 @@
 \usepackage{amsmath,amssymb,booktabs,graphicx}
 \usepackage[hidelinks]{hyperref}
 \providecommand{\BasinPaperRoot}{.}
-\title{Optimization and Statistical Error in RSS Localization:\\An Audited Simulation Study}
+\title{Sparse Initialization, Restarts and Dictionary Updating\\in Multisource RSS Localization}
 \author{Kasra Khalaj}
-\date{Research draft -- September 2026}
+\date{Research draft -- 14 September 2026}
 \begin{document}
 \maketitle
 \begin{abstract}
-We study how candidate sampling and start selection affect position estimation
-under a known-channel received-signal-strength (RSS) model. A corrected paired
-simulation protocol compares objective-ranked starts, spatial $K$-means members
-and means, a geometry-based neighborhood, and finite best-of-$N$ multistart search.
-Raw and region-projected two-step literature estimates are distinguished.
-The protocol records solver failures, boundary hits, tail error, computational
-work and paired uncertainty. Full corrected runs use 1000 paired scenes at each
-of two candidate budgets. A separate multi-source case study derives a structural
-limitation of a full-vector sparse threshold and tests explicit alternatives on
-1000 fresh scenes. No global-optimality certificate, sampling
-invariance theorem, or real-deployment claim is made.
+We investigate whether sparse dictionary updating improves multisource localization
+beyond independent local restarts, and which mechanisms limit reliability.
+All policies optimize the same Fenton--Wilkinson approximate likelihood with
+explicit evaluation allocations, acceptance checks and failure accounting.
+An initial 1000-scene validation favors independent sparse-pool restarting over
+best-so-far dictionary updating by 20.61 m conditional RMSE (paired 95\% interval
+3.18--39.50 m), with identical 6.8\% no-output rates.
+An independent 1000-scene replication gives a 19.97 m difference (4.23--37.23 m)
+and identical 7.8\% no-output rates, at the same allocation but unequal actual work.
+In controlled poor-coverage geometries the restart baseline returns every estimate,
+yet 95--97\% exceed 500 m error. A fixed-bin association between surrogate-information
+conditioning and initial failure also replicates, without establishing its cause.
+A separate support-retention calculation identifies a limitation of one literal
+preprint threshold interpretation. The contribution is an auditable comparison
+and mechanism study, not a new optimizer, global certificate or field demonstration.
 \end{abstract}
 
-\section{Model and scope}
-For known anchors $a_i\in\mathbb R^2$ and source $p$, observations are
-\begin{equation}
-z_i=P_0-10\beta\log_{10}(d_i/d_0)+\epsilon_i,
-\qquad \epsilon_i\mathrel{\mathop\sim}^{\rm iid}\mathcal N(0,\sigma^2),
-\quad d_i=\max(\|p-a_i\|,10^{-6}\,{\rm m}).
-\end{equation}
-The small distance floor is a numerical convention, not a near-field propagation
-model. Here $P_0=-30$ dBm, $\beta=3$, and $d_0=1$ m are \emph{known constants},
-not optimization variables or constraints. The only decision variables are
-East and North position. The bounded study uses $p\in[-2500,2500]^2$ m.
-Six simulated anchors are separated by at least 250 m, and the true target is
-drawn with a 10\% edge margin. ``Tehran'' identifies the coordinate origin only:
-these are not measured Tehran transmitter locations or calibrated field data.
+\section{Question, scope and related work}
+Does sparse dictionary updating add value beyond independent restarting, and
+what limits the reliability of both approaches?
+Chu et al.\ combine sparse recovery, clustering, approximate likelihood refinement
+and dictionary updating~\cite{chu}. These building blocks are not our innovations.
+Other multisource approaches include parametrized sparse dictionary learning
+with uncertain propagation~\cite{psbdl} and radio-map-assisted metaheuristic
+search~\cite{zhang}. We do not numerically reproduce those alternative methods here.
+Our comparison holds the fitted likelihood and local solver fixed, explicitly
+records sparse-stage failure, and distinguishes best-so-far from last-iterate output.
+Counting objective evaluations and recording restart rules follows established
+optimization-benchmarking practice~\cite{coco}.
 
-For positive noise, minimizing
-\begin{equation}
- f(p)=\sum_i [z_i-h_i(p)]^2/\sigma^2
-\end{equation}
-is equivalent to Gaussian maximum likelihood. At zero noise the implementation
-uses unweighted squared residuals, a deterministic optimization diagnostic,
-not a regular Gaussian likelihood with zero variance.
-The separate multi-source study estimates several positions, source powers and
-shadowing scale through an approximate likelihood. It is not the historical
-single-source unknown-$P_0,\beta$ mode.
+The present study concerns aggregate co-channel RSS in a synthetic planar region.
+Source count $K$ and path-loss exponent $\alpha$ are known. Tehran in earlier
+project materials denoted a coordinate origin, not measured propagation.
+The previous single-source study is preserved as supporting material, not used
+as evidence for this different observation model.
 
-\section{Solver and start policies}
-Let $q_i=p-a_i$, $c=10\beta/\ln 10$, away from the distance floor. Then
+\section{Observation model and fitted estimator}
+For sensor $a_m$ and source $p_k$, define
 \begin{align}
- \nabla h_i&=-c q_i/d_i^2,\\
- \nabla^2 h_i&=-c\left(I/d_i^2-2q_iq_i^T/d_i^4\right),\\
- \nabla^2 f&=\frac{2}{\sigma^2}\sum_i
- \left[\nabla h_i\nabla h_i^T-(z_i-h_i)\nabla^2h_i\right].
+ d_{mk}&=\max(\|a_m-p_k\|,1\,{\rm m}),&
+ A_{mk}&=P_k d_{mk}^{-\alpha},\\
+ Y_m&=\sum_{k=1}^K A_{mk}\exp(\sqrt v Z_{mk}),&
+ v&=(\ln(10)\sigma_{\rm dB}/10)^2,\quad Z_{mk}\stackrel{\rm iid}{\sim}{\cal N}(0,1).
 \end{align}
-The implementation supplies the analytic gradient and exact Hessian to scaled
-IPOPT. Exact derivatives do not guarantee global optimality or an unconditional
-convergence rate. IPOPT bound relaxation is explicitly disabled; final feasibility
-and finite objective checks are separate from the returned solver status.
+The one-metre distance floor is a model convention, not a near-field claim.
+The exact sum has moments
+\begin{equation}
+ M_m=e^{v/2}\sum_k A_{mk},\qquad V_m=e^v(e^v-1)\sum_k A_{mk}^2.
+\end{equation}
+The moment-matched approximation~\cite{fenton} gives
+\begin{equation}
+ s_m^2=\ln(1+V_m/M_m^2),\qquad \mu_m=\ln M_m-\tfrac12s_m^2,
+ \qquad \ln Y_m\ \dot\sim\ {\cal N}(\mu_m,s_m^2).
+\end{equation}
+The fitted objective, up to constants and a positive factor, is
+\begin{equation}
+ f(\theta)=\sum_m\left\{\ln s_m^2+
+ \frac{(\ln Y_m-\mu_m)^2}{s_m^2}\right\},\quad
+ \theta=(p_1,\ldots,p_K,P_1,\ldots,P_K,\sigma_{\rm dB}).
+\end{equation}
+This is an approximate likelihood for sum-generated data, not an exact density.
+The default region is $[0,2000]^2$ m, with 90 sensors, three sources, 441 grid
+points, $\alpha=2.5$ and actual shadow scale 4 dB. Primary power bounds are
+$[2000,4000]$ mW and shadow-scale bounds $[2,12]$ dB.
+The power bounds coincide with the generation range and constitute strong side
+information. Wider and positive-only domains are separate sensitivities.
+SLSQP operates in scaled coordinates; its objective, finite-difference scheme,
+acceptance criteria and tolerances are unchanged in the follow-up study.
+The separate single-source IPOPT solver is not used for this likelihood.
 
-Each sampler draws $N$ candidates independently of truth. Within a sampler,
-methods share the same candidate pool and RSS observations. LHS and uniform
-sampling use different, recorded seeds. The tested policies are:
+\section{Policies and fair comparison}
+Sparse recovery uses the existing fast-RVM implementation, followed by positive
+top-$2K$ selection and power-weighted clustering for the first start.
+This candidate modification is explicit, not the literal published threshold.
 \begin{itemize}
-\item Top-1 and Top-3: polish the lowest-cost sampled points.
-\item $K$-means members: retain the best prescreened points, form three spatial
-groups, and polish the lowest-cost sampled member of each group.
-\item $K$-means means: polish the arithmetic means of those groups.
-\item Geometry neighborhood: retain the best candidate and perturb in both
-directions along the weakest eigenvector of unit-noise position information.
-\item Best-of-$N$: polish every sampled candidate and retain the best accepted
-objective. Post-optimization clustering is unnecessary for this minimum.
-\item Hu two-step: bias-corrected transformed least squares followed by one
-Gauss--Newton update~\cite{hu}; report raw and ROI-projected estimates separately,
-and include one IPOPT solve initialized by the projected estimate.
+\item SR-ML: one local refinement, an inexpensive reference.
+\item Pool multistart: the same first start followed by up to six independent
+$K$-subsets of the initial positive pool; nuisance values reset to the same midpoint.
+\item SDU last: up to seven dictionary-update/refinement attempts, returning the
+last accepted refinement unless a subsequent candidate/ML failure invalidates it.
+\item SDU incumbent: the same trajectory, retaining the lowest accepted objective
+even after a later failure.
 \end{itemize}
-Only the three-solve policies are equal in solve count; objective evaluations and
-runtime can differ. Hu's large-sample theory is not assumed exact with six anchors.
-Spatial clusters are a start-selection heuristic, not identified attraction basins.
+Incomplete probes at an evaluation limit are not accepted solutions; previously
+accepted estimates survive budget interruption. Each path has its own sparse
+preprocessing, shared observations and identical first-start randomness.
+Truth never selects a start or returned estimate.
 
-If every local solve fails acceptance, the corrected protocol returns the lowest
-finite feasible final iterate, or the first start if no such iterate exists. Such
-outputs remain failures and never count as best-known hits. Main policy RMSE
-includes this declared fallback; successful-trial RMSE is also reported separately.
+Caps count every likelihood call, including finite-difference probes, unsuccessful
+solves and final verification. Seven attempts is an additional cap.
+Equal allocation does not imply equal actual work or total computational cost.
+Sparse calls and times are separate; SDU last/incumbent share one execution.
+Standalone paths are serial, with one native thread and randomized method order.
+Runtime is machine- and load-dependent.
 
-\section{Statistical interpretation}
-For a regular, locally unbiased estimator, the position covariance satisfies
+\section{Mechanisms and experimental design}
+\subsection{Support retention}
+For $K$ ideal positive coefficients $P_k$ padded by $N-K$ zeros, let
+$S=\sum_kP_k$ and $Q=\sum_kP_k^2$. Under the literal full-vector sample-standard-
+deviation interpretation of Eq.\ 23 in the public preprint~\cite{chu},
 \begin{equation}
- \operatorname{Cov}(\hat p)\succeq F^{-1},\qquad
- F=\sigma^{-2}\sum_i\nabla h_i\nabla h_i^T.
+ s_N^2=\frac{Q-S^2/N}{N-1},\qquad
+ \hbox{all positive sources survive}\ \Longleftrightarrow\
+ P_{\max}-P_{\min}\le s_N.
 \end{equation}
-This is a positive-semidefinite matrix ordering, not elementwise ordering.
-The scalar $\sqrt{\operatorname{tr}F^{-1}}$ is shown as a regular unbiased
-benchmark. Bias and ROI constraints mean RMSE divided by this quantity is not
-pure efficiency and need not exceed one. At zero noise no ordinary finite FIM
-is reported; a validated zero-noise covariance limit and unit-noise geometry
-information are distinguished. The ratio $0/0$ is undefined, never assigned one.
+For $N=441$ and powers $(3800,3000,2200)$ mW the threshold is 3547.304 mW:
+only one coefficient survives, despite ideal recovery. At fixed powers and $K$,
+$s_N\to0$ as zero padding grows. This calculation concerns support retention,
+not noisy localization failure probability. The final journal equations and
+authors' full implementation have not been verified; no defect in that
+implementation or novelty of this observation is asserted.
 
-At each fixed geometry, a separate noise-realization sweep reports
+\subsection{Local identifiability and candidate coverage}
+Offline diagnostics use true parameters to evaluate the full surrogate information
+matrix, including nuisance parameters. With scaled coordinates
+$u=(p/2000,P/3000,\sigma_{\rm dB}/4)$,
 \begin{equation}
- \widehat{\mathrm{MSE}}=
- \operatorname{tr}(\widehat{\operatorname{Cov}}_{1/T})+
- \|\overline{\hat p}-p_{\rm true}\|^2.
+ F_u=J_\mu^T\operatorname{diag}(s_m^{-2})J_\mu+
+ \tfrac12J_{\ln s^2}^TJ_{\ln s^2}.
 \end{equation}
-Using divisor $T$ makes this an exact empirical decomposition. Estimated sample
-bias is not automatically statistically significant. Different true positions
-must not be pooled to infer the bias of a fixed-geometry estimator.
-Treating a selected active inequality as an equality produces only a local
-equality-constrained benchmark, not a formal inequality-constrained CRLB.
-A pinning-rate-weighted interpolation is a heuristic, not a bound theorem.
+Central finite differences compute these Jacobians, with step-size checks.
+The condition number depends on the declared scaling. It is a local surrogate
+diagnostic, not a constraint-aware CRLB, global-identifiability certificate or
+deployable truth-free predictor. We also record source separation, power ratio,
+hull containment, nearest-sensor distance and source-to-candidate coverage.
 
-\section{Corrected full run and reproducibility}
-\IfFileExists{\BasinPaperRoot/validated_results.tex}{
-  \input{\BasinPaperRoot/validated_results.tex}
-}{The numerical validation table has not yet been generated. No current numerical
-performance claim should be inferred from this draft.}
+\subsection{Predeclared follow-up}
+The archived protocols distinguish the original validation from:
+(i) four budget allocations on 100 paired scenes;
+(ii) sum-generated versus fitted-surrogate data at 2 and 8 dB on 200 paired scenes;
+(iii) a $2\times2\times2$ controlled separation/power/sensor-coverage experiment
+with 100 paired scenes; and (iv) a 1000-scene independent primary replication.
+For surrogate data the scalar normal is $\sum_k Z_{mk}/\sqrt K$.
+Both marginal DGPs are correct and paired dependence is intentional.
+This probes approximation sensitivity, not a complete additive decomposition
+of statistical and optimization error.
 
-The run records configuration, seeds, observations, true and estimated positions,
-per-start statuses, objectives, counts, runtimes, source hashes, a source snapshot
-and installed package versions. A dirty checkout is identified by the snapshot,
-not by its base Git commit alone. Source snapshots permit reconstruction; a
-release commit and an independently recreated environment remain publication checks.
-Worker wall times include preprocessing charged to each standalone policy; they
-are not isolated serial latency or hardware-independent speedups.
-Objective agreement uses $10^{-5}(1+|f_{\rm best}|)$ tolerance and does not imply
-identical coordinates. The empirical best-known objective is not ground truth.
-Bootstrap intervals resample paired scenes at each noise level. They do not
-establish equivalence when they include zero and do not quantify repeated-pool
-uncertainty separately from random-scene variability.
+The factorial uses separation 100/700 m, strongest-to-weakest power ratio 1/10,
+and full-region versus lower-left $500$ m square sensor coverage.
+All cells use power bounds $[200,20000]$ mW. Changing power ratio also changes
+received-power conditions; it is not an isolated fixed-SNR intervention.
+The interrupted nine-setting sensitivity matrix is rerun in a new directory,
+preserving the incomplete original and checking overlap numerically.
 
-\section{Scientific analysis and full-run diagnostics}
-We analyze the literal full-vector sample-standard-deviation interpretation of
-Eq.~23 in the public preprint~\cite{chu}. This is not an audit of the authors'
-unavailable end-to-end implementation or verified final journal code.
-For an ideal recovered vector with $K$ positive powers $p_k$ and $N-K$ zeros, let
-$S=\sum_k p_k$ and $Q=\sum_k p_k^2$. Expanding the variance gives
-\begin{equation}
-s_N^2=\frac{Q-S^2/N}{N-1},\qquad
-\text{all sources retained}\ \Longleftrightarrow\ p_{\max}-p_{\min}\le s_N.
-\end{equation}
-Thus exact sparse recovery does not ensure that enough candidates survive.
-With $N=441$ and exact powers 3800, 3000 and 2200 mW, the threshold is
-3547.304 mW, retaining only one source. Moreover,
-\begin{equation}
-s_{N+1}^2-s_N^2=\frac{2S^2-(N+1)Q}{N(N^2-1)}.
-\end{equation}
-Since $S^2\le KQ$, zero padding reduces variance for $N\ge2K$; at fixed $K$
-and powers, $s_N\to0$. Positive rescaling cannot remove this limitation.
-This result concerns support retention, not the failure probability of noisy
-off-grid localization. Independent ideal-vector simulations confirm the formula.
+\section{Metrics, uncertainty and reproducibility}
+Hungarian matching minimizes total squared position error. Each scene's error
+is the root mean of its matched squared source errors; ensemble RMSE takes the
+root after averaging their squares. Missing-output rates are always reported.
+Paired contrasts use common-successful scenes, not subtraction of conditional
+RMSEs from unequal populations. P99 is a percentile of scene errors.
+We report failure-or-error-over-500 m, maxima and empirical best-known objective
+gaps. Best-known does not mean globally optimal. An ROI-diagonal missing-output
+penalty is a decision score, not observed localization error.
 
-Two modifications retain up to $2K$ positive entries, either by rank alone or
-with one-cell spatial nonmaximum suppression (NMS). Both retain ideal support
-when coefficients exceed the numerical positivity cutoff and source grid points
-are sufficiently separated, but NMS can suppress nearby
-distinct sources. Neither has a general localization-error guarantee.
-The strict threshold remains an explicit reproduction baseline.
+An additional post-hoc offline check uses the feasible true parameter vector as
+an optimization witness: $f(\hat\theta)>f(\theta_{\rm true})$ beyond numerical
+tolerance proves that $\hat\theta$ is not a global minimizer of the fitted objective.
+The reverse inequality proves neither global optimality nor statistical accuracy.
+Truth is used only after estimation, never to initialize or select a policy output.
 
-Dictionary updates can lead a later refinement to a worse local likelihood.
-Alongside the original last-iterate return, we report an explicit incumbent rule,
-$f_t^{\star}=\min_{j\le t,\ j\text{ accepted}}f_j$.
-Its nonincreasing objective follows by construction; decreasing position error
-does not. Ground truth never selects the incumbent. An earlier accepted result
-can survive a later failure, which remains recorded as an incomplete trajectory.
+Bootstrap intervals resample paired scene IDs 4000 times. Secondary factorial,
+DGP and budget intervals are pointwise, not simultaneous tests.
+Wilson intervals describe no-output proportions. The original primary and fresh
+replication are reported separately. FIM cutoffs learned from the old sample
+are frozen before inspecting replication outcomes.
+Source snapshots, seeds, configs, observations, per-attempt traces, counts,
+package versions and verification hashes identify executed studies.
+A base commit alone does not identify an uncommitted execution snapshot.
+These records do not replace independent environment reconstruction.
 
-\IfFileExists{\BasinPaperRoot/full_diagnostics.tex}{
-  \input{\BasinPaperRoot/full_diagnostics.tex}
-}{}
+\section{Results}
+\IfFileExists{\BasinPaperRoot/followup_results.tex}{
+ \input{\BasinPaperRoot/followup_results.tex}
+}{Follow-up verification and table generation are pending. No completed
+follow-up result is implied by the experimental protocol.}
 
-\section{Historical results and remaining scientific work}
-The previous 1000-scene output files remain historical records. Their aggregate
-RMSEs cannot be relabeled as outputs of the corrected solver and reporting policy.
-The audit reproduced genuine noiseless non-global stationary solutions; therefore
-zero errors from some starts do not prove the absence of other local minima.
-Rare failures can dominate squared error, so P99, maximum error, a declared
-1000 m exceedance rate and paired intervals accompany average accuracy.
+\section{Discussion and limitations}
+A favorable comparison against one refinement is insufficient to establish a
+dictionary-update advantage over restarting. Keeping an incumbent guarantees
+nonincreasing accepted objective by construction, not decreasing position error.
+The primary ordering replicates on new scenes, but is not a universal ranking:
+the smaller budget and sensitivity experiments have broad intervals, and the
+restart policy uses more likelihood evaluations on average. These experiments
+support a comparison under equal allocation, not equal realized cost.
+Sparse failure can prevent either policy from accessing its local optimizer.
+High surrogate-information condition number can be associated with failure
+without establishing causality or a universal threshold.
 
-Earlier claims that members always beat means, that LHS guarantees two-dimensional
-basin coverage, or that all methods are below a fixed error threshold are withdrawn.
-For example, the historical change from 87.76 m to 132.93 m is a 51.5\% increase,
-not a 34\% increase; several method rankings reverse in other settings. These
-observations motivate further experiments, not universal recommendations.
+Three distinctions matter for interpretation. First, corner-only sensor coverage
+produces 100\% returned estimates but 95--97\% error over 500 m, so output rate
+cannot substitute for localization reliability. Second, 77.9\% of returned primary
+restart estimates touch at least one power bound; this study is strongly
+bound-influenced, not an unconstrained efficiency demonstration. Third, at 8 dB,
+sum-generated data have lower paired conditional error than surrogate-generated
+data but six percentage points more missing outputs. Model matching therefore
+does not imply better end-to-end results in this particular initialization and
+optimization pipeline. The DGP intervention does not isolate likelihood error.
 
-For Chu et al.'s multi-source procedure~\cite{chu}, the literal full-vector
-sparse threshold can retain fewer than the known number of sources. Such failures
-remain visible. Spatial peak suppression is an explicitly modified algorithm,
-not a repair that silently preserves exact reproduction. SLSQP invalid-likelihood
-plateaus and failed refinements are rejected. Source assignments minimize squared
-distance, and ensemble RRMSE is computed by averaging squared errors before the
-square root. SDU need not monotonically decrease the continuous likelihood.
-Its last-iterate baseline and explicitly modified incumbent are reported separately.
+Evidence is restricted to synthetic aggregate RSS, known source count and exponent.
+Candidate pools, nuisance bounds, stopping rules and geometry families limit
+generalization. The surrogate is approximate for physical sum-generated observations;
+lower fitted objective is not necessarily lower error.
+We do not establish field performance, superiority over unimplemented literature
+methods, or an inequality-constrained CRLB. Measured-data validation must use an
+observation model compatible with aggregate co-channel RSS rather than silently
+substituting ordinary per-transmitter packet RSS.
 
-Before broad claims, replicate candidate pools and geometries independently,
-evaluate model mismatch, establish novelty against the broader literature,
-and validate on measured data. No LoRa/BLE
-validation or real-world superiority is claimed in the present branch.
+\newpage
+\section{Conclusion}
+Under the declared primary synthetic design and common evaluation allocation,
+independent sparse-pool restarting improves conditional RMSE over best-so-far
+dictionary updating by approximately 20 m in each of two independent 1000-scene
+samples, with equal missing-output rates within each sample. This finding does
+not extend to every budget or geometry. Controlled coverage experiments show
+that producing an accepted estimate can coexist with severe localization error;
+a fixed information-conditioning association with sparse-stage failure also
+replicates. These are bounded empirical findings, not a new localization algorithm
+or field-performance claim. The immediate research need is to explain and remedy
+the observed front-end failures on a separate development sample, then validate
+any intervention without changing the held-out comparisons.
 
 \begin{thebibliography}{9}
-\bibitem{hu} S. Hu et al., ``RSS-Based Localization: Ensuring Consistency and
-Asymptotic Efficiency,'' \emph{IEEE Transactions on Signal Processing}, 2025.
-\href{https://doi.org/10.1109/TSP.2025.3641941}{doi:10.1109/TSP.2025.3641941}.
-\bibitem{chu} Y. Chu et al., ``RSS-based Multiple Sources Localization with
-Unknown Log-normal Shadow Fading,'' preprint, 2021.
+\bibitem{chu} Y. Chu et al., \emph{RSS-based Multiple Sources Localization with Unknown
+Log-normal Shadow Fading}, 2021.
 \href{https://arxiv.org/abs/2110.10435v1}{arXiv:2110.10435v1}.
-Later published as ``RSS-Based Multiple Co-Channel Sources Localization With
-Unknown Shadow Fading and Transmitted Power,'' \emph{IEEE Transactions on Vehicular
-Technology}, 2022, \href{https://doi.org/10.1109/TVT.2022.3201447}{doi:10.1109/TVT.2022.3201447}.
+Later journal DOI: \href{https://doi.org/10.1109/TVT.2022.3201447}{10.1109/TVT.2022.3201447}.
+\bibitem{fenton} L. Fenton, \emph{The Sum of Log-Normal Probability Distributions in
+Scatter Transmission Systems}, 1960.
+\href{https://doi.org/10.1109/TCOM.1960.1097606}{doi:10.1109/TCOM.1960.1097606}.
+\bibitem{psbdl} K. You et al., \emph{Parametric Sparse Bayesian Dictionary Learning for
+Multiple Sources Localization with Propagation Parameters Uncertainty and Nonuniform
+Noise}, 2019. \href{https://arxiv.org/abs/1911.08021v2}{arXiv:1911.08021v2}.
+\bibitem{zhang} S. Zhang et al., \emph{RSS-Based Multiple User Terminal Localization With
+Unknown Propagation Parameters in 6G Application}, IET Signal Processing, 2025.
+\href{https://doi.org/10.1049/sil2/5008754}{doi:10.1049/sil2/5008754}.
+\bibitem{coco} COCO, \emph{The Experimental Procedure}.
+\href{https://numbbo.github.io/coco-doc/experimental-setup/}{Official experimental protocol}.
 \end{thebibliography}
 \end{document}

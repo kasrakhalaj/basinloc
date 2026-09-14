@@ -1,0 +1,212 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx}
+\usepackage[hidelinks]{hyperref}
+\providecommand{\BasinPaperRoot}{.}
+\title{Optimization and Statistical Error in RSS Localization:\\An Audited Simulation Study}
+\author{Kasra Khalaj}
+\date{Research draft -- September 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We study how candidate sampling and start selection affect position estimation
+under a known-channel received-signal-strength (RSS) model. A corrected paired
+simulation protocol compares objective-ranked starts, spatial $K$-means members
+and means, a geometry-based neighborhood, and finite best-of-$N$ multistart search.
+Raw and region-projected two-step literature estimates are distinguished.
+The protocol records solver failures, boundary hits, tail error, computational
+work and paired uncertainty. Full corrected runs use 1000 paired scenes at each
+of two candidate budgets. A separate multi-source case study derives a structural
+limitation of a full-vector sparse threshold and tests explicit alternatives on
+1000 fresh scenes. No global-optimality certificate, sampling
+invariance theorem, or real-deployment claim is made.
+\end{abstract}
+
+\section{Model and scope}
+For known anchors $a_i\in\mathbb R^2$ and source $p$, observations are
+\begin{equation}
+z_i=P_0-10\beta\log_{10}(d_i/d_0)+\epsilon_i,
+\qquad \epsilon_i\mathrel{\mathop\sim}^{\rm iid}\mathcal N(0,\sigma^2),
+\quad d_i=\max(\|p-a_i\|,10^{-6}\,{\rm m}).
+\end{equation}
+The small distance floor is a numerical convention, not a near-field propagation
+model. Here $P_0=-30$ dBm, $\beta=3$, and $d_0=1$ m are \emph{known constants},
+not optimization variables or constraints. The only decision variables are
+East and North position. The bounded study uses $p\in[-2500,2500]^2$ m.
+Six simulated anchors are separated by at least 250 m, and the true target is
+drawn with a 10\% edge margin. ``Tehran'' identifies the coordinate origin only:
+these are not measured Tehran transmitter locations or calibrated field data.
+
+For positive noise, minimizing
+\begin{equation}
+ f(p)=\sum_i [z_i-h_i(p)]^2/\sigma^2
+\end{equation}
+is equivalent to Gaussian maximum likelihood. At zero noise the implementation
+uses unweighted squared residuals, a deterministic optimization diagnostic,
+not a regular Gaussian likelihood with zero variance.
+The separate multi-source study estimates several positions, source powers and
+shadowing scale through an approximate likelihood. It is not the historical
+single-source unknown-$P_0,\beta$ mode.
+
+\section{Solver and start policies}
+Let $q_i=p-a_i$, $c=10\beta/\ln 10$, away from the distance floor. Then
+\begin{align}
+ \nabla h_i&=-c q_i/d_i^2,\\
+ \nabla^2 h_i&=-c\left(I/d_i^2-2q_iq_i^T/d_i^4\right),\\
+ \nabla^2 f&=\frac{2}{\sigma^2}\sum_i
+ \left[\nabla h_i\nabla h_i^T-(z_i-h_i)\nabla^2h_i\right].
+\end{align}
+The implementation supplies the analytic gradient and exact Hessian to scaled
+IPOPT. Exact derivatives do not guarantee global optimality or an unconditional
+convergence rate. IPOPT bound relaxation is explicitly disabled; final feasibility
+and finite objective checks are separate from the returned solver status.
+
+Each sampler draws $N$ candidates independently of truth. Within a sampler,
+methods share the same candidate pool and RSS observations. LHS and uniform
+sampling use different, recorded seeds. The tested policies are:
+\begin{itemize}
+\item Top-1 and Top-3: polish the lowest-cost sampled points.
+\item $K$-means members: retain the best prescreened points, form three spatial
+groups, and polish the lowest-cost sampled member of each group.
+\item $K$-means means: polish the arithmetic means of those groups.
+\item Geometry neighborhood: retain the best candidate and perturb in both
+directions along the weakest eigenvector of unit-noise position information.
+\item Best-of-$N$: polish every sampled candidate and retain the best accepted
+objective. Post-optimization clustering is unnecessary for this minimum.
+\item Hu two-step: bias-corrected transformed least squares followed by one
+Gauss--Newton update~\cite{hu}; report raw and ROI-projected estimates separately,
+and include one IPOPT solve initialized by the projected estimate.
+\end{itemize}
+Only the three-solve policies are equal in solve count; objective evaluations and
+runtime can differ. Hu's large-sample theory is not assumed exact with six anchors.
+Spatial clusters are a start-selection heuristic, not identified attraction basins.
+
+If every local solve fails acceptance, the corrected protocol returns the lowest
+finite feasible final iterate, or the first start if no such iterate exists. Such
+outputs remain failures and never count as best-known hits. Main policy RMSE
+includes this declared fallback; successful-trial RMSE is also reported separately.
+
+\section{Statistical interpretation}
+For a regular, locally unbiased estimator, the position covariance satisfies
+\begin{equation}
+ \operatorname{Cov}(\hat p)\succeq F^{-1},\qquad
+ F=\sigma^{-2}\sum_i\nabla h_i\nabla h_i^T.
+\end{equation}
+This is a positive-semidefinite matrix ordering, not elementwise ordering.
+The scalar $\sqrt{\operatorname{tr}F^{-1}}$ is shown as a regular unbiased
+benchmark. Bias and ROI constraints mean RMSE divided by this quantity is not
+pure efficiency and need not exceed one. At zero noise no ordinary finite FIM
+is reported; a validated zero-noise covariance limit and unit-noise geometry
+information are distinguished. The ratio $0/0$ is undefined, never assigned one.
+
+At each fixed geometry, a separate noise-realization sweep reports
+\begin{equation}
+ \widehat{\mathrm{MSE}}=
+ \operatorname{tr}(\widehat{\operatorname{Cov}}_{1/T})+
+ \|\overline{\hat p}-p_{\rm true}\|^2.
+\end{equation}
+Using divisor $T$ makes this an exact empirical decomposition. Estimated sample
+bias is not automatically statistically significant. Different true positions
+must not be pooled to infer the bias of a fixed-geometry estimator.
+Treating a selected active inequality as an equality produces only a local
+equality-constrained benchmark, not a formal inequality-constrained CRLB.
+A pinning-rate-weighted interpolation is a heuristic, not a bound theorem.
+
+\section{Corrected full run and reproducibility}
+\IfFileExists{\BasinPaperRoot/validated_results.tex}{
+  \input{\BasinPaperRoot/validated_results.tex}
+}{The numerical validation table has not yet been generated. No current numerical
+performance claim should be inferred from this draft.}
+
+The run records configuration, seeds, observations, true and estimated positions,
+per-start statuses, objectives, counts, runtimes, source hashes, a source snapshot
+and installed package versions. A dirty checkout is identified by the snapshot,
+not by its base Git commit alone. Source snapshots permit reconstruction; a
+release commit and an independently recreated environment remain publication checks.
+Worker wall times include preprocessing charged to each standalone policy; they
+are not isolated serial latency or hardware-independent speedups.
+Objective agreement uses $10^{-5}(1+|f_{\rm best}|)$ tolerance and does not imply
+identical coordinates. The empirical best-known objective is not ground truth.
+Bootstrap intervals resample paired scenes at each noise level. They do not
+establish equivalence when they include zero and do not quantify repeated-pool
+uncertainty separately from random-scene variability.
+
+\section{Scientific analysis and full-run diagnostics}
+We analyze the literal full-vector sample-standard-deviation interpretation of
+Eq.~23 in the public preprint~\cite{chu}. This is not an audit of the authors'
+unavailable end-to-end implementation or verified final journal code.
+For an ideal recovered vector with $K$ positive powers $p_k$ and $N-K$ zeros, let
+$S=\sum_k p_k$ and $Q=\sum_k p_k^2$. Expanding the variance gives
+\begin{equation}
+s_N^2=\frac{Q-S^2/N}{N-1},\qquad
+\text{all sources retained}\ \Longleftrightarrow\ p_{\max}-p_{\min}\le s_N.
+\end{equation}
+Thus exact sparse recovery does not ensure that enough candidates survive.
+With $N=441$ and exact powers 3800, 3000 and 2200 mW, the threshold is
+3547.304 mW, retaining only one source. Moreover,
+\begin{equation}
+s_{N+1}^2-s_N^2=\frac{2S^2-(N+1)Q}{N(N^2-1)}.
+\end{equation}
+Since $S^2\le KQ$, zero padding reduces variance for $N\ge2K$; at fixed $K$
+and powers, $s_N\to0$. Positive rescaling cannot remove this limitation.
+This result concerns support retention, not the failure probability of noisy
+off-grid localization. Independent ideal-vector simulations confirm the formula.
+
+Two modifications retain up to $2K$ positive entries, either by rank alone or
+with one-cell spatial nonmaximum suppression (NMS). Both retain ideal support
+when coefficients exceed the numerical positivity cutoff and source grid points
+are sufficiently separated, but NMS can suppress nearby
+distinct sources. Neither has a general localization-error guarantee.
+The strict threshold remains an explicit reproduction baseline.
+
+Dictionary updates can lead a later refinement to a worse local likelihood.
+Alongside the original last-iterate return, we report an explicit incumbent rule,
+$f_t^{\star}=\min_{j\le t,\ j\text{ accepted}}f_j$.
+Its nonincreasing objective follows by construction; decreasing position error
+does not. Ground truth never selects the incumbent. An earlier accepted result
+can survive a later failure, which remains recorded as an incomplete trajectory.
+
+\IfFileExists{\BasinPaperRoot/full_diagnostics.tex}{
+  \input{\BasinPaperRoot/full_diagnostics.tex}
+}{}
+
+\section{Historical results and remaining scientific work}
+The previous 1000-scene output files remain historical records. Their aggregate
+RMSEs cannot be relabeled as outputs of the corrected solver and reporting policy.
+The audit reproduced genuine noiseless non-global stationary solutions; therefore
+zero errors from some starts do not prove the absence of other local minima.
+Rare failures can dominate squared error, so P99, maximum error, a declared
+1000 m exceedance rate and paired intervals accompany average accuracy.
+
+Earlier claims that members always beat means, that LHS guarantees two-dimensional
+basin coverage, or that all methods are below a fixed error threshold are withdrawn.
+For example, the historical change from 87.76 m to 132.93 m is a 51.5\% increase,
+not a 34\% increase; several method rankings reverse in other settings. These
+observations motivate further experiments, not universal recommendations.
+
+For Chu et al.'s multi-source procedure~\cite{chu}, the literal full-vector
+sparse threshold can retain fewer than the known number of sources. Such failures
+remain visible. Spatial peak suppression is an explicitly modified algorithm,
+not a repair that silently preserves exact reproduction. SLSQP invalid-likelihood
+plateaus and failed refinements are rejected. Source assignments minimize squared
+distance, and ensemble RRMSE is computed by averaging squared errors before the
+square root. SDU need not monotonically decrease the continuous likelihood.
+Its last-iterate baseline and explicitly modified incumbent are reported separately.
+
+Before broad claims, replicate candidate pools and geometries independently,
+evaluate model mismatch, establish novelty against the broader literature,
+and validate on measured data. No LoRa/BLE
+validation or real-world superiority is claimed in the present branch.
+
+\begin{thebibliography}{9}
+\bibitem{hu} S. Hu et al., ``RSS-Based Localization: Ensuring Consistency and
+Asymptotic Efficiency,'' \emph{IEEE Transactions on Signal Processing}, 2025.
+\href{https://doi.org/10.1109/TSP.2025.3641941}{doi:10.1109/TSP.2025.3641941}.
+\bibitem{chu} Y. Chu et al., ``RSS-based Multiple Sources Localization with
+Unknown Log-normal Shadow Fading,'' preprint, 2021.
+\href{https://arxiv.org/abs/2110.10435v1}{arXiv:2110.10435v1}.
+Later published as ``RSS-Based Multiple Co-Channel Sources Localization With
+Unknown Shadow Fading and Transmitted Power,'' \emph{IEEE Transactions on Vehicular
+Technology}, 2022, \href{https://doi.org/10.1109/TVT.2022.3201447}{doi:10.1109/TVT.2022.3201447}.
+\end{thebibliography}
+\end{document}
