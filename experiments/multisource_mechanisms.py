@@ -14,6 +14,7 @@ from src.multisource import (MultiSourceConfig, _run_sparse_recovery,
     localization_dictionary, regular_grid, spatial_nms_candidate_mask,
     fenton_wilkinson_terms)
 from src.research import snapshot_sources, write_json
+from src.verification import require
 from experiments.multisource_resolution import binomial_interval
 
 
@@ -72,7 +73,7 @@ def diagnose(folder,out):
         candidates=grid[mask]
         initial_failure=raw['paths']['single']['trace'][0]['status']=='candidate_failure'
         # The original zero-radius selector admits every positive peak up to 2K.
-        assert initial_failure==(len(candidates)<cfg.n_sources)
+        require(initial_failure==(len(candidates)<cfg.n_sources), 'candidate failure diagnostic disagrees with trace')
         nearest=distance.cdist(np.array(scene['sources']),candidates).min(axis=1) if len(candidates) else np.full(cfg.n_sources,np.inf)
         record=dict(scene_id=raw['scene_id'],initial_failure=initial_failure,
             no_output=raw['paths']['single']['incumbent'] is None,

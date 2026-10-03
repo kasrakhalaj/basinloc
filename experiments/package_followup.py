@@ -11,6 +11,7 @@ from zipfile import ZipFile,ZIP_DEFLATED
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from src.research import write_json
+from src.verification import require, verify_input_hashes
 
 OUT=ROOT/'audits/2026-09-13/followup'
 BASE=ROOT/'results/followup_2026-09-13'
@@ -33,23 +34,24 @@ def freeze():
 def package():
     frozen=json.loads((OUT/'protocol_freeze/manifest.json').read_text())
     for name,h in frozen['files'].items():
-        assert sha256((OUT/'protocol_freeze'/name).read_bytes()).hexdigest()==h
+        require(sha256((OUT/'protocol_freeze'/name).read_bytes()).hexdigest()==h, "experiments/package_followup.py:36 validation failed")
     designs=json.loads((BASE/'design_verification.json').read_text())
-    assert designs['status']=='verified'
+    require(designs['status']=='verified', "experiments/package_followup.py:38 validation failed")
+    require(bool(designs.get('input_sha256')), 'design report lacks input hashes; reverify design')
+    for name,digest in designs['input_sha256'].items():
+        require(sha256((ROOT/name).read_bytes()).hexdigest()==digest,'design input changed: '+name)
     phases=('budget','approximation','controlled','sensitivity_rerun','confirmation')
     studies={'original_validation':ROOT/'results/refinements_2026-09-07/validation_b5000',
              **{name:BASE/name for name in phases}}
     for label,folder in studies.items():
         verification=json.loads((folder/'verification.json').read_text())
-        assert verification['status']=='verified'
-        for name,h in verification['input_sha256'].items():
-            assert sha256((folder/name).read_bytes()).hexdigest()==h
+        verify_input_hashes(folder,verification)
         with ZipFile(OUT/(label+'.zip'),'w',ZIP_DEFLATED,compresslevel=6) as archive:
             for path in sorted(folder.rglob('*')):
                 if path.is_file():
                     archive.write(path,path.relative_to(folder).as_posix())
         with ZipFile(OUT/(label+'.zip')) as archive:
-            assert archive.testzip() is None
+            require(archive.testzip() is None, "experiments/package_followup.py:52 validation failed")
         target=OUT/label; target.mkdir(exist_ok=True)
         for name in ('summary.csv','paired.json','metadata.json','verification.json'):
             shutil.copyfile(folder/name,target/name)
@@ -63,16 +65,16 @@ def package():
                 if path.is_file():
                     archive.write(path,path.relative_to(BASE/name).as_posix())
         with ZipFile(OUT/(name+'.zip')) as archive:
-            assert archive.testzip() is None
+            require(archive.testzip() is None, "experiments/package_followup.py:66 validation failed")
     # Preserve the interrupted input required to independently repeat the overlap check.
     partial=ROOT/'results/refinements_2026-09-07/exploratory_b5000'
-    assert len(list(partial.glob('scene_*.json')))==513
+    require(len(list(partial.glob('scene_*.json')))==513, "experiments/package_followup.py:69 validation failed")
     with ZipFile(OUT/'sensitivity_interrupted.zip','w',ZIP_DEFLATED,compresslevel=6) as archive:
         for path in sorted(partial.rglob('*')):
             if path.is_file():
                 archive.write(path,path.relative_to(partial).as_posix())
     with ZipFile(OUT/'sensitivity_interrupted.zip') as archive:
-        assert archive.testzip() is None
+        require(archive.testzip() is None, "experiments/package_followup.py:75 validation failed")
     shutil.copyfile(BASE/'design_verification.json',OUT/'design_verification.json')
     related=[ROOT/'paper/start_method_comparison.tex',ROOT/'paper/followup_results.tex',
              ROOT/'paper/figures/followup_budget.png',ROOT/'output/pdf/multisource_reliability_2026-09-13.pdf']

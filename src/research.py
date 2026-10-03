@@ -47,7 +47,7 @@ def provenance(root: Path) -> dict:
         return result.stdout.strip() if result.returncode == 0 else None
     # Include untracked experiment code, not just the patch against HEAD.
     paths = sorted({p for folder in ("src", "experiments", "tests")
-                    for p in (root / folder).glob("*.py")}
+                    for p in (root / folder).rglob("*.py")}
                    | {root / name for name in ("requirements.txt", "environment.yml",
                                                "environment-win64.lock.txt", "requirements-lock.txt", "pytest.ini")
                       if (root / name).exists()})

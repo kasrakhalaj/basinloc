@@ -5,11 +5,11 @@
 \providecommand{\BasinPaperRoot}{.}
 \title{Sparse Initialization, Restarts and Dictionary Updating\\in Multisource RSS Localization}
 \author{Kasra Khalaj}
-\date{Research draft -- 14 September 2026}
+\date{Research draft -- revised 3 October 2026}
 \begin{document}
 \maketitle
 \begin{abstract}
-We investigate whether sparse dictionary updating improves multisource localization
+In a simulation-only study, we investigate whether sparse dictionary updating improves multisource localization
 beyond independent local restarts, and which mechanisms limit reliability.
 All policies optimize the same Fenton--Wilkinson approximate likelihood with
 explicit evaluation allocations, acceptance checks and failure accounting.
@@ -54,6 +54,9 @@ For sensor $a_m$ and source $p_k$, define
  v&=(\ln(10)\sigma_{\rm dB}/10)^2,\quad Z_{mk}\stackrel{\rm iid}{\sim}{\cal N}(0,1).
 \end{align}
 The one-metre distance floor is a model convention, not a near-field claim.
+It creates a nondifferentiable surface at one metre; smooth stationarity arguments
+do not apply there without qualification. We retain this convention in all
+reported comparisons rather than changing the observation model after seeing results.
 The exact sum has moments
 \begin{equation}
  M_m=e^{v/2}\sum_k A_{mk},\qquad V_m=e^v(e^v-1)\sum_k A_{mk}^2.
@@ -96,6 +99,20 @@ Incomplete probes at an evaluation limit are not accepted solutions; previously
 accepted estimates survive budget interruption. Each path has its own sparse
 preprocessing, shared observations and identical first-start randomness.
 Truth never selects a start or returned estimate.
+
+Our SDU implementation replaces the $K$ active grid entries with the smallest
+\emph{absolute} sparse coefficients, inserting the refined positions at those
+indices. For sparse vector $s$, numerical activity means
+$|s_j|>\max\{10^{-15},10^{-12}\max(\|s\|_\infty,1)\}$.
+If fewer than $K$ entries are active, replacement uses the $K$ smallest
+magnitudes over the full grid instead. This magnitude rule is an implementation
+choice for signed BCS coefficients, not a verified equivalence to the preprint's
+smallest-value deletion description. In the fresh replication, signed-value and
+magnitude sorting give different first-deletion sets in 806 of 922 initially
+successful SDU scenes; this is a deletion-set diagnostic, not a performance
+comparison of the two variants. Later SDU starts match new cluster centers to
+previous refined positions by minimum total Euclidean distance before reusing the
+previous powers and shadow scale. Thus nuisance warm starts preserve source identity.
 
 Caps count every likelihood call, including finite-difference probes, unsuccessful
 solves and final verification. Seven attempts is an additional cap.
@@ -178,6 +195,10 @@ Source snapshots, seeds, configs, observations, per-attempt traces, counts,
 package versions and verification hashes identify executed studies.
 A base commit alone does not identify an uncommitted execution snapshot.
 These records do not replace independent environment reconstruction.
+Updated verification reconstructs last and incumbent outputs, checks raw-record
+agreement, recalculates summaries and paired intervals, and binds reports to raw
+input hashes. Statistical recalculation shares reporting helpers; separate tests
+check bootstrap arithmetic, but this is not a fully independent statistical implementation.
 
 \section{Results}
 \IfFileExists{\BasinPaperRoot/followup_results.tex}{
@@ -211,12 +232,16 @@ Evidence is restricted to synthetic aggregate RSS, known source count and expone
 Candidate pools, nuisance bounds, stopping rules and geometry families limit
 generalization. The surrogate is approximate for physical sum-generated observations;
 lower fitted objective is not necessarily lower error.
+We flag returned positions whose sensor distance is within $10^{-3}$ m of the
+one-metre floor, without rejecting them. In the primary fresh replication this
+flags scene 789 for SR-ML, pool restart and SDU incumbent. Excluding that scene
+post hoc changes the primary RMSE difference from 19.97 to 20.35 m. This limited
+sensitivity check does not replace the declared result or certify local optimality.
 We do not establish field performance, superiority over unimplemented literature
 methods, or an inequality-constrained CRLB. Measured-data validation must use an
 observation model compatible with aggregate co-channel RSS rather than silently
 substituting ordinary per-transmitter packet RSS.
 
-\newpage
 \section{Conclusion}
 Under the declared primary synthetic design and common evaluation allocation,
 independent sparse-pool restarting improves conditional RMSE over best-so-far

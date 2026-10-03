@@ -16,6 +16,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from src.research import write_json
+from src.verification import require, verify_input_hashes
 
 NAMES={'single':'SR-ML (one solve)','multistart':'Pool multistart',
        'sdu_incumbent':'SDU best-so-far','sdu_last':'SDU last'}
@@ -32,9 +33,7 @@ def report(base,out):
     for name in ('development_b2000','development_b5000','validation_b5000','exploratory_b5000'):
         folder=base/name
         verification=json.loads((folder/'verification.json').read_text())
-        assert verification['status']=='verified'
-        for filename,h in verification['input_sha256'].items():
-            assert sha256((folder/filename).read_bytes()).hexdigest()==h
+        verify_input_hashes(folder,verification)
         studies[name]=(read_csv(folder/'summary.csv'),json.loads((folder/'paired.json').read_text()))
         # Include raw observations/traces and exact executed sources, not only plots.
         with ZipFile(out/(name+'.zip'),'w',compression=ZIP_DEFLATED,compresslevel=6) as archive:
@@ -64,8 +63,8 @@ def report(base,out):
         '| Method | Valid / 1000 | Conditional RMSE (m) | Conditional scene-error P99 (m) | No-output rate | Mean ML calls | Mean runtime (s) |',
         '|---|---:|---:|---:|---:|---:|---:|']
     # Guard the specific prose above against reuse with different experimental data.
-    assert effect['ci_low_m']>0 and effect['n_pairs']==932
-    assert all(int(rows[m]['valid'])==932 for m in ('multistart','sdu_incumbent'))
+    require(effect['ci_low_m']>0 and effect['n_pairs']==932, 'data do not support the fixed historical prose')
+    require(all(int(rows[m]['valid'])==932 for m in ('multistart','sdu_incumbent')), 'historical valid counts differ')
     for method in NAMES:
         r=rows[method]
         lines.append(f"| {NAMES[method]} | {r['valid']} | {float(r['conditional_rmse_m']):.2f} | "

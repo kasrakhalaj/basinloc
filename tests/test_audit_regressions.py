@@ -157,7 +157,7 @@ def test_active_set_is_explicitly_labeled_equality_benchmark():
 
 
 def test_failed_ml_stops_sdu_without_propagating(monkeypatch):
-    from src import multisource as ms
+    from src import multisource_sdu as ms
     cfg=MultiSourceConfig(n_sources=2,n_sensors=4,grid_points=25)
     calls=[]
     def sparse(*args,**kwargs):

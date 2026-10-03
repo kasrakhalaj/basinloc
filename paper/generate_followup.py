@@ -15,6 +15,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from src.research import paired_rmse_bootstrap,write_json
+from src.verification import require, verify_input_hashes
 from experiments.multisource_resolution import binomial_interval
 
 NAMES={'single':'SR-ML','multistart':'Pool restart','sdu_last':'SDU last','sdu_incumbent':'SDU best'}
@@ -44,7 +45,7 @@ def table(header,rows,align):
 
 def contrast(a,b):
     """Paired differences across settings for a fixed method; scene is the unit."""
-    assert {r['scene_id'] for r in a}=={r['scene_id'] for r in b}
+    require({r['scene_id'] for r in a}=={r['scene_id'] for r in b}, 'unpaired scene IDs')
     aa={r['scene_id']:r for r in a}; bb={r['scene_id']:r for r in b}
     pairs=[(aa[s],bb[s]) for s in sorted(aa)]
     good=[(x,y) for x,y in pairs if x['valid']==y['valid']=='True']
@@ -76,14 +77,18 @@ def fixed_bins(records):
                 ci=np.percentile(draws,[2.5,97.5]),valid_bootstrap_replicates=len(draws),spectrum=spectrum)
 
 
-def build(base):
+def build(base, verification_dir=None):
+    base=Path(base).resolve()
+    verification_dir=Path(verification_dir).resolve() if verification_dir else None
     folders={'original':ROOT/'results/refinements_2026-09-07/validation_b5000',
              **{name:base/name for name in ('budget','approximation','controlled','confirmation','sensitivity_rerun')}}
     data={}; inputs={}
     for label,folder in folders.items():
-        verification=json.loads((folder/'verification.json').read_text())
+        report_name='original_validation' if label=='original' else label
+        report=(verification_dir/f'{report_name}_verification.json') if verification_dir else folder/'verification.json'
+        verification=json.loads(report.read_text())
+        verify_input_hashes(folder,verification)
         for name,h in verification['input_sha256'].items():
-            assert sha256((folder/name).read_bytes()).hexdigest()==h
             inputs[(folder/name).relative_to(ROOT).as_posix()]=h
         data[label]=dict(summary=read_csv(folder/'summary.csv'),records=read_csv(folder/'records.csv'),
                          paired=json.loads((folder/'paired.json').read_text()))
@@ -92,8 +97,11 @@ def build(base):
         source=folder/'diagnosis.json'
         diagnostics[label]=fixed_bins(json.loads(source.read_text())['records'])
         inputs[source.relative_to(ROOT).as_posix()]=sha256(source.read_bytes()).hexdigest()
-    design_source=base/'design_verification.json'
-    design=json.loads(design_source.read_text()); assert design['status']=='verified'
+    design_source=(verification_dir or base)/'design_verification.json'
+    design=json.loads(design_source.read_text())
+    require(design['status']=='verified' and bool(design.get('input_sha256')), 'reverify design with raw hashes')
+    for name,h in design['input_sha256'].items():
+        require(sha256((ROOT/name).read_bytes()).hexdigest()==h,'design input changed: '+name)
     inputs[design_source.relative_to(ROOT).as_posix()]=sha256(design_source.read_bytes()).hexdigest()
     tex=['\\subsection{Original validation and independent replication}']
     primary_rows=[]; primary={}
@@ -213,7 +221,8 @@ def build(base):
     axes[0].set_ylabel('Conditional scene RMSE (m)'); axes[1].set_ylabel('No output (%)')
     (ROOT/'paper/figures').mkdir(exist_ok=True)
     fig.savefig(ROOT/'paper/figures/followup_budget.png',dpi=180); plt.close(fig)
-    out=ROOT/'audits/2026-09-13/followup'; out.mkdir(parents=True,exist_ok=True)
+    out=verification_dir or ROOT/'audits/2026-09-13/followup'
+    out.mkdir(parents=True,exist_ok=True)
     write_json(out/'cross_condition_effects.json',cross)
     write_json(out/'identifiability_replication.json',diagnostics)
     write_json(out/'report_inputs.json',dict(inputs=inputs,generator_sha256=sha256(Path(__file__).read_bytes()).hexdigest()))
@@ -224,4 +233,5 @@ def build(base):
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--base',type=Path,default=ROOT/'results/followup_2026-09-13')
-    build(ap.parse_args().base)
+    ap.add_argument('--verification-dir',type=Path,help='Separate current verification reports for frozen studies')
+    args=ap.parse_args(); build(args.base,args.verification_dir)

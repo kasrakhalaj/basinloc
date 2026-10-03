@@ -22,8 +22,9 @@ def rows(path):
 
 def generate():
     verification=json.loads((AUDIT/'verification.json').read_text())
-    assert verification['mode1_n50']['actual_solves']==762000
-    assert verification['mode1_n10']['actual_solves']==282000
+    if (verification['mode1_n50']['actual_solves']!=762000 or
+            verification['mode1_n10']['actual_solves']!=282000):
+        raise ValueError('historical solve counts differ; do not reuse fixed manuscript claims')
     fixed=rows(AUDIT/'fixed_geometry_diagnostics.csv')
     ms=rows(BASE/'multisource_resolution/summary.csv')
     paired=json.loads((BASE/'multisource_resolution/paired.json').read_text())

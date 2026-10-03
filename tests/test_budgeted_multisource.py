@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from src import multisource as ms
+from src import multisource_likelihood as ml
 from experiments.budgeted_multisource import policy, evaluate, run
 
 
@@ -19,7 +20,7 @@ def test_objective_counter_and_high_cap_preserve_refinement(monkeypatch):
     def counted(*args):
         calls.append(1)
         return original(*args)
-    monkeypatch.setattr(ms,'fenton_wilkinson_objective',counted)
+    monkeypatch.setattr(ml,'fenton_wilkinson_objective',counted)
     args=(scene.observed_rss_linear,scene.sensors,init.centers,np.full(3,3000.),7.,cfg)
     first=ms.refine_ml_slsqp(*args)
     assert first.n_objective_evals==len(calls)>0
@@ -37,7 +38,7 @@ def test_hard_cap_counts_probes_and_never_overruns(monkeypatch):
     def counted(*args):
         calls.append(1)
         return original(*args)
-    monkeypatch.setattr(ms,'fenton_wilkinson_objective',counted)
+    monkeypatch.setattr(ml,'fenton_wilkinson_objective',counted)
     with pytest.raises(ms.EvaluationBudgetExceeded) as caught:
         ms.refine_ml_slsqp(scene.observed_rss_linear,scene.sensors,scene.sources+10,np.full(3,3000.),7.,cfg,evaluation_budget=3)
     assert caught.value.evaluations==len(calls)==3

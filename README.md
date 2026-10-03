@@ -1,12 +1,39 @@
-# BasinLoc — focused RSS localization research
+# BasinLoc — synthetic RSS localization experiments
 
-## Current paper focus (completed follow-up: 14 September 2026)
+This repository studies initialization, independent restarts and sparse dictionary
+updating for **multisource aggregate-RSS localization**. Its evidence is synthetic;
+it does not establish field performance or introduce a new local optimizer.
+The main pipeline uses SLSQP with a Fenton–Wilkinson approximate likelihood.
+A separate single-source IPOPT pipeline is retained as supporting research.
 
-Does sparse dictionary updating improve multisource localization beyond independent
-restarting, and what limits both approaches? The main manuscript is
-`paper/start_method_comparison.tex`. The previous mixed/single-source draft is
-preserved as `paper/previous_audit_2026-09-07.tex`; its numerical inputs and earlier
-PDF remain historical supporting materials.
+**Paper:** [maintained LaTeX source](paper/start_method_comparison.tex) ·
+[current PDF](output/pdf/multisource_reliability_current.pdf).
+The manuscript reports the frozen September 14 comparison. The September 27
+[coverage/fallback study](docs/COVERAGE_FALLBACK_RESULTS_2026-09-27.md) is a separate,
+opt-in extension, not silently incorporated into those historical comparisons.
+
+## Quick start (Windows / Conda)
+
+```powershell
+conda env create -f environment.yml
+conda activate basinloc
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:MKL_NUM_THREADS = '1'
+$env:NUMEXPR_NUM_THREADS = '1'
+python -m pytest -q
+python experiments/coverage_fallback_study.py --phase smoke --out-dir results/quick_multisource
+```
+
+The smoke run verifies two scenes; it is not publication evidence. Use a new output
+directory each time. See **Install** below for the exact locked environment and
+the study-specific commands below for full experiments.
+
+## Frozen manuscript study
+
+Question: does dictionary updating improve localization beyond independent
+restarting, and what limits both approaches? The previous single-source draft is
+`paper/previous_audit_2026-09-07.tex`; it is historical supporting material.
 
 The ordered follow-up plan and frozen experiments are documented in
 `docs/MULTISOURCE_REFINEMENT_PLAN.md`, `docs/MECHANISM_PROTOCOL_2026-09-13.md`
@@ -20,7 +47,7 @@ with identical 7.8% no-output rates. This is an equal-allocation result, not equ
 actual work or universal superiority. Poor sensor coverage can produce an estimate
 on every scene while 95--97% exceed 500 m error.
 
-The reviewed draft is `output/pdf/multisource_reliability_2026-09-13.pdf`.
+The previous reviewed PDF is `output/pdf/multisource_reliability_2026-09-13.pdf`.
 Read `audits/2026-09-13/followup/FINDINGS.md` for interpretation and limitations;
 the adjacent archives contain executed sources, raw scenes, and verification.
 
@@ -37,8 +64,9 @@ Run in the activated `basinloc` environment, with OMP/MKL/OpenBLAS/NumExpr nativ
 threads each set to one. All directories must be new/empty. `--smoke` uses two
 scenes and different seeds; it is a verification check, not publication data.
 
-This branch has **two active research modes**. The historical nuisance/range Modes
-2--4 were removed from the active solver; they remain recoverable from Git history.
+These are **two research pipelines**, not two modes of the same solver. Only Mode 1
+exists in the single-source IPOPT solver. Historical nuisance/range Modes 2--4
+were removed and remain recoverable from Git history.
 
 ## Mode 1 — single-source known-channel RSS start selection
 
@@ -65,9 +93,9 @@ includes Top-1, best-of-N, raw Hu, ROI-projected Hu, and Hu-initialized IPOPT.
 See `docs/CORRECTED_PROTOCOL.md` for current reporting and reproduction rules.
 `docs/START_METHOD_STUDY.md` describes the older unbounded harness.
 
-## Mode 2 — multi-source unknown-shadow paper validation
+## Multisource pipeline — unknown-shadow paper validation
 
-This mode follows the structure of Chu et al., “RSS-based Multiple Sources
+This pipeline follows the structure of Chu et al., “RSS-based Multiple Sources
 Localization with Unknown Log-normal Shadow Fading”:
 
 1. simulate multiple co-channel sources whose linear RSS contributions add;
@@ -97,6 +125,21 @@ in `docs/MULTISOURCE_SCIENTIFIC_RESOLUTION.md`. The later journal version has a
 different title: *RSS-Based Multiple Co-Channel Sources Localization With Unknown
 Shadow Fading and Transmitted Power* (DOI: 10.1109/TVT.2022.3201447). Our equation
 mapping refers to the public preprint, not verified authors' end-to-end code.
+
+## Code layout
+
+`src/multisource.py` is the compatibility import surface. Implementation stages are:
+
+- `multisource_model.py`: configuration, result types, scenes and matching metrics.
+- `multisource_sparse.py`: BCS/FISTA backends and explicit dispatch.
+- `multisource_candidates.py`: candidate selection, clustering and center matching.
+- `multisource_likelihood.py`: Fenton–Wilkinson likelihood and capped SLSQP solves.
+- `multisource_sdu.py`: dictionary replacement and the historical SDU pipeline.
+- `multisource_restarts.py`: separate opt-in coverage/fallback policies.
+
+The split changes organization, not algorithms. Candidate policies remain explicit
+choices rather than a plugin registry. Test doubles should patch the owning module,
+while existing callers can keep importing from `src.multisource`.
 
 ## Install
 
@@ -160,13 +203,13 @@ python experiments/analyze_geometry_effects.py
 python experiments/geometry_focused_study.py
 ```
 
-Mode 2 sparse-front-end diagnostic first:
+Multisource sparse-front-end diagnostic first:
 
 ```powershell
 python experiments/diagnose_multisource_sparse.py
 ```
 
-Mode 2 paper-inspired validation (only after the sparse diagnostic is understood):
+Multisource paper-inspired validation (after understanding the sparse diagnostic):
 
 ```powershell
 python experiments/multisource_paper_validation.py --quick
@@ -187,6 +230,49 @@ Do not assume a spatial heuristic or extra refinement improves localization
 merely because it reduces the fitted objective. These are tested hypotheses.
 
 ## Budgeted refinement study
+
+### Experimental coverage and candidate-failure fallback
+
+`src/multisource_restarts.py` adds opt-in variants without changing the historical
+estimators. `coverage_only` replaces three pool restarts with full-region
+Latin-hypercube starts; `fallback_only` uses full-region starts when sparse
+initialization fails; `coverage_fallback` combines both. Every variant retains
+the best completed accepted likelihood after later failed or interrupted solves.
+No starts or output-selection decisions use true source locations.
+
+To use the experimental estimator directly on observations:
+
+```python
+from src.multisource import MultiSourceConfig
+from src.multisource_restarts import restart_policy
+
+cfg = MultiSourceConfig(candidate_selection="spatial_nms",
+                        candidate_min_separation_cells=0.)
+path = restart_policy(observed_rss_linear, sensor_positions, cfg,
+                      seed=123, budget=5000, variant="coverage_fallback")
+estimate = path["incumbent"]["estimate"] if path["incumbent"] else None
+# path["fallback_used"] and path["trace"] expose recovery and solver outcomes.
+```
+
+The fixed four-way paired experiment is documented in
+`docs/COVERAGE_FALLBACK_PROTOCOL_2026-09-27.md`. It uses 100 development scenes
+and 500 separate confirmation scenes, with the existing 5,000-evaluation and
+seven-attempt limits. Run in the activated environment with native threads set
+to one, and use new output directories:
+
+```powershell
+python experiments/coverage_fallback_study.py --phase development --out-dir results/coverage_new/development
+python experiments/coverage_fallback_study.py --phase confirmation --out-dir results/coverage_new/confirmation
+python experiments/coverage_fallback_study.py --verify --out-dir results/coverage_new/confirmation
+```
+
+`--phase smoke` runs two distinct verification scenes. The runner verifies raw
+records, independent assignment errors and likelihood moments, incumbent
+selection, evaluation budgets, summaries, paired statistics and input hashes.
+Greater output availability alone does not establish improved localization;
+the primary outcome includes both missing outputs and errors exceeding 500 m.
+
+### Historical dictionary-update comparison
 
 `docs/REFINEMENT_PROTOCOL.md` defines independent sparse-pool restarts versus
 dictionary updating at a common ML-evaluation allocation. The underlying
@@ -217,12 +303,20 @@ The corrected runners preserve exact source snapshots even when the checkout is
 dirty. No release commit is created automatically from unrelated user changes.
 
 `paper/start_method_comparison.tex` is the sole maintained manuscript.
-`Paper1/main.tex` includes it; the old unrelated PDF was archived recoverably.
-Generate its current tables with `python paper/generate_followup.py` after restoring
-the verified studies at the paths listed in the follow-up execution notes, then
+The legacy `Paper1/` directory and its compatibility wrapper are retired; compile
+from `paper/`. Recoverable historical assets and source snapshots are indexed in
+[archives/README.md](archives/README.md).
+Generate its current tables with
+`python paper/generate_followup.py --verification-dir audits/2026-10-02` after restoring
+the studies at the paths listed in the follow-up execution notes, then
 compile from `paper/`. `paper/generate_results.py` belongs to the historical
 single-source draft and does not build the current tables. Current reviewed PDFs
 live under `output/pdf/`.
+
+The October re-verification reports check all raw input hashes and recompute paired
+intervals. To verify another run, use `experiments/verify_budgeted_multisource.py`
+with `--report` to keep a new report separate from frozen evidence. Legacy reports
+that omit raw hashes must be regenerated before packaging or rebuilding tables.
 
 ## Mode-1 core model
 
@@ -240,4 +334,5 @@ variables, `(x,y)`, with analytic gradient and exact Hessian.
 
 No active old “Mode 2 = unknown P0/beta”, range-only mode, or range-bias mode exists
 on this branch. Those experiments are preserved in earlier commits if they are ever
-needed again. The new Mode 2 is the separate multi-source paper-validation problem.
+needed again. Multisource experiments are a separate pipeline, not a replacement
+meaning for the old Mode 2 constant.

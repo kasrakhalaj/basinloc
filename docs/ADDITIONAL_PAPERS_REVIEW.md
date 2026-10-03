@@ -8,7 +8,8 @@ They do not change the frozen budgeted-study protocol or its estimators.
 *Robust UAV localization of ground sensors in urban environments via path loss
 refinement and geometric selection*, IAES International Journal of Artificial
 Intelligence 15(1), 412-428. DOI: 10.11591/ijai.v15.i1.pp412-428.
-User-supplied source: `d7c7c6fa74fbd83309b2cc4098bda476b8cb.pdf`.
+User-supplied source: `papers/Elngar_2026_UAV_Path_Loss_Refinement.pdf`
+(original filename: `d7c7c6fa74fbd83309b2cc4098bda476b8cb.pdf`).
 This is **not** Chu et al.'s 2022 IEEE paper; that work appears in its reference 19.
 
 ### What it does and what its numbers mean
